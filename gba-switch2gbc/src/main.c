@@ -1,6 +1,6 @@
 
 // GBA hardware docs: https://problemkaputt.de/gbatek.htm
-#include <gba.h>
+#include "hardware.h"
 #include <stdint.h>
 
 #define ALWAYS_INLINE                   __attribute__((always_inline)) static inline

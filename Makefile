@@ -1,9 +1,10 @@
 
 ###############################################################################
 # Exit if unable to build
-ifeq ($(strip $(DEVKITARM)),)
+# GB_SAVE_MANAGER_BUILD_ENV is set inside the build container (docker/Dockerfile)
+ifeq ($(strip $(GB_SAVE_MANAGER_BUILD_ENV)),)
 ifeq ($(shell which docker),)
-$(error "Error: Neither DEVKITARM or docker is found. Unable to build.")
+$(error "Error: Neither the build container or docker is found. Unable to build.")
 endif
 endif
 ###############################################################################
@@ -43,7 +44,7 @@ gba-save-manager:
 ###############################################################################
 # Build using docker (on host machine)
 else
-ifeq ($(strip $(DEVKITARM)),)
+ifeq ($(strip $(GB_SAVE_MANAGER_BUILD_ENV)),)
 ###############################################################################
 
 $(OUTPUT)/.:

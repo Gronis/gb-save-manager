@@ -1,0 +1,7 @@
+-xc
+--target=arm-none-eabi
+-mcpu=arm7tdmi
+-I
+../gba-common
+-I
+../build/gb-companion_mb

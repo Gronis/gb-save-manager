@@ -1,11 +1,3 @@
-include $(DEVKITARM)/gba_rules
-
-###############################################################################
-# 	Tools
-###############################################################################
-CC					:= arm-none-eabi-gcc
-LD 					:= $(CC)
-
 ###############################################################################
 # 	Project Constants
 ###############################################################################
@@ -26,13 +18,6 @@ CFLAGS				:=	-g -Wall -save-temps -Oz\
 						$(ARCH)
 
 LDFLAGS				:=	-g $(ARCH)
-# BNFLAGS			:= 	-Z -s 0xFFFF -o $(CODE_LOC)
-# FXFLAGS			:= 	-C -p 0 -r 0 -t GBASAVEMANAGER -v
-
-# We don't use any functions in gba library, only definitions (registers etc)
-# so no need to link to gba library
-# LIBS				:=	-lgba
-LIBDIRS				:=	$(LIBGBA)
 
 ###############################################################################
 #   Files used to build
@@ -54,12 +39,19 @@ GB_MB_PROJ			:=	$(basename $(GB_MB_ROM))
 GB_MB_BUILD_DIR		:=	$(OUTPUT)/$(GB_MB_PROJ)
 PAYLOAD_GB_HEADER	:=	$(GB_MB_PROJ)_gba.h
 
-INCLUDES			:=	$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
-						-Isrc -I$(BUILD_DIR) -I$(GB_MB_BUILD_DIR)
+INCLUDES			:=	-Isrc -I../gba-common -I$(BUILD_DIR) -I$(GB_MB_BUILD_DIR)
 
 
 DEFINES				:= 	
 
+###############################################################################
+# 	GBA image setup
+###############################################################################
+# This is the leader ROM the user boots from a flash cartridge
+GBA_TARGET			:=	cart
+GBA_TITLE			:=	GBASAVEMANA
+
+include ../gba-common/gba.mk
 
 ###############################################################################
 # 	Build rules
@@ -70,8 +62,8 @@ all: $(BUILD_DIR) $(BUILD_DIR)/$(BIN)
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/$(PROJECTNAME).elf: $(OFILES)
-	$(LD) -specs=gba_mb.specs $(LDFLAGS) $(OFILES) $(LIBPATHS) $(LIBS) -Wl,-Map,$(BUILD_DIR)/$(notdir $@).map -o $@
+$(BUILD_DIR)/$(PROJECTNAME).elf: $(GBA_CRT0) $(OFILES) $(GBA_LDSCRIPT) $(GBA_COMMON)/debug_sections.ld
+	$(LD) $(LDFLAGS) $(GBA_LDFLAGS) $(GBA_CRT0) $(OFILES) $(GBA_LIBS) -Wl,-Map,$(BUILD_DIR)/$(notdir $@).map -o $@
 
 $(OFILES): $(HEADERS) $(GB_MB_BUILD_DIR)/$(PAYLOAD_GB_HEADER)
 

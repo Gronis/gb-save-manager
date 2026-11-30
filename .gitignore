@@ -10,3 +10,5 @@ target/
 
 gbc/
 old/
+/build-reference/
+src_not_used/

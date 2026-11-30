@@ -1,0 +1,13 @@
+-xc
+--target=arm-none-eabi
+-mcpu=arm7tdmi
+-I
+../gba-common
+-I
+../build/gb-companion
+-DVRAM_PAYLOAD_HEADER="gb-companion_gbc.h"
+-DVRAM_PAYLOAD=gb_companion
+-DVRAM_PAYLOAD_LENGTH=gb_companion_length
+-DWRAM_PAYLOAD_HEADER="ram_code_gbc.h"
+-DWRAM_PAYLOAD=ram_code
+-DWRAM_PAYLOAD_LENGTH=ram_code_length
