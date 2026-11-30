@@ -42,12 +42,9 @@ static void wait_after_transfer(void) {
     }
 }
 
-// GBATEK: if the client does not reply, "delay 1/16s and restart"
-static void wait_before_retry(void) {
-    for (int i = 0; i < 4; ++i) {
-        while (REG_VCOUNT >= SCREEN_HEIGHT);
-        while (REG_VCOUNT < SCREEN_HEIGHT);
-    }
+static void init_normal_mode_32bit(void) {
+    REG_RCNT = R_NORMAL;
+    REG_SIOCNT = SIO_32BIT | SIO_CLK_INT;
 }
 
 // Send 16 bits and return the client's reply. In normal mode the master sends
@@ -72,8 +69,22 @@ static bool exchange(uint16_t data, uint16_t expected, multiboot_error_t *error)
     return true;
 }
 
+// The client BIOS replies FFFFh until it is in normal mode, then 0000h, then
+// 7202h when ready. GBATEK: send up to 15 times, then "delay 1/16s and
+// restart", which the caller does by calling again later.
+bool multiboot_probe(uint16_t *reply) {
+    init_normal_mode_32bit();
+    for (int i = 0; i < DETECT_ATTEMPTS; ++i) {
+        *reply = transfer(CMD_DETECT);
+        if (*reply == (REPLY_READY | CLIENT_BIT)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 multiboot_result_t multiboot_send(const uint8_t *image, uint32_t size,
-                                  bool (*cancel)(void), multiboot_error_t *error) {
+                                  multiboot_error_t *error) {
     uint32_t data_size = size - HEADER_SIZE;
     if (((uintptr_t)image & 3) != 0 || size < HEADER_SIZE ||
         data_size < MIN_DATA_SIZE || data_size > MAX_DATA_SIZE ||
@@ -81,23 +92,7 @@ multiboot_result_t multiboot_send(const uint8_t *image, uint32_t size,
         return MULTIBOOT_ERROR_IMAGE;
     }
 
-    REG_RCNT = R_NORMAL;
-    REG_SIOCNT = SIO_32BIT | SIO_CLK_INT;
-
-    // Wait for the client BIOS. It replies FFFFh until it is in normal mode,
-    // then 0000h, then 7202h when ready.
-    bool detected = false;
-    while (!detected) {
-        if (cancel()) {
-            return MULTIBOOT_CANCELED;
-        }
-        for (int i = 0; i < DETECT_ATTEMPTS && !detected; ++i) {
-            detected = transfer(CMD_DETECT) == (REPLY_READY | CLIENT_BIT);
-        }
-        if (!detected) {
-            wait_before_retry();
-        }
-    }
+    init_normal_mode_32bit();
 
     if (!exchange(CMD_CONFIRM_CLIENTS | CLIENT_BIT, REPLY_READY | CLIENT_BIT, error)) {
         return MULTIBOOT_ERROR_CLIENTS;

@@ -64,6 +64,7 @@
 #define REG_SIOMULTI2           (*(volatile uint16_t *)(REG_BASE + 0x124))
 #define REG_SIOMULTI3           (*(volatile uint16_t *)(REG_BASE + 0x126))
 #define REG_SIOCNT              (*(volatile uint16_t *)(REG_BASE + 0x128))
+#define REG_SIODATA8            (*(volatile uint16_t *)(REG_BASE + 0x12A))
 #define REG_RCNT                (*(volatile uint16_t *)(REG_BASE + 0x134))
 
 // SIOCNT in normal mode
