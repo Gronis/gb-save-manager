@@ -1,0 +1,42 @@
+#ifndef UI_H
+#define UI_H
+
+#include <stdint.h>
+#include "screen.h"
+
+// Screen layout
+#define UI_MARGIN_X             16
+#define UI_TITLE_Y              16
+#define UI_PROMPT_Y             40
+#define UI_STATUS_Y             100
+#define UI_ERROR_Y              (UI_STATUS_Y + 2 * LINE_HEIGHT + 4)
+#define UI_HELP_Y               (SCREEN_HEIGHT - 16)
+
+void ui_clear(void);
+
+// Clear the screen and draw a title
+void ui_title(const char *title);
+
+// Clear a line and draw text on it
+void ui_line(int y, const char *text);
+
+// Clear count lines starting at y
+void ui_clear_lines(int y, int count);
+
+// Two status lines at UI_STATUS_Y
+void ui_status(const char *line1, const char *line2);
+
+// Two error lines at UI_ERROR_Y
+void ui_error(const char *line1, const char *line2);
+void ui_clear_error(void);
+
+// Help line at the bottom
+void ui_help(const char *text);
+
+// Progress bar across the screen at y, filled done/total
+void ui_progress(int y, uint32_t done, uint32_t total);
+
+// Wait until one of the keys in mask is pressed, and return it
+uint16_t ui_wait_key(uint16_t mask);
+
+#endif // UI_H

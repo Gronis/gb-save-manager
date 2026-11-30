@@ -94,6 +94,17 @@ int screen_draw_hex(int x, int y, uint32_t value, int digits, uint16_t color) {
     return screen_draw_text(x, y, text, color);
 }
 
+int screen_draw_dec(int x, int y, uint32_t value, uint16_t color) {
+    char text[11];
+    int i = sizeof(text) - 1;
+    text[i] = 0;
+    do {
+        text[--i] = '0' + value % 10;
+        value /= 10;
+    } while (value != 0);
+    return screen_draw_text(x, y, &text[i], color);
+}
+
 int screen_text_width(const char *text) {
     int width = 0;
     for (; *text != 0; ++text) {

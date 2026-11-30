@@ -27,6 +27,9 @@ int screen_draw_text(int x, int y, const char *text, uint16_t color);
 // position after the last digit.
 int screen_draw_hex(int x, int y, uint32_t value, int digits, uint16_t color);
 
+// Draw value as a decimal number. Returns the x position after the last digit.
+int screen_draw_dec(int x, int y, uint32_t value, uint16_t color);
+
 // Width in pixels that screen_draw_text would use for text
 int screen_text_width(const char *text);
 

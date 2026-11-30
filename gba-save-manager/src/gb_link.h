@@ -11,8 +11,22 @@
 // Same as LINK_CABLE_MAGIC_BYTE_SYNC in gb-companion/src/transfer.h
 #define GB_LINK_MAGIC_BYTE_SYNC     0xAA
 
+// Default time between two bytes, in timer ticks of ~61us. gb-companion
+// needs this time to handle a byte and get ready for the next one. 16 ticks
+// is ~1ms, about the same as a byte takes between two GBs (8kHz clock).
+#define GB_LINK_GAP_DEFAULT         16
+#define GB_LINK_GAP_MIN             1
+#define GB_LINK_GAP_MAX             255
+
 // Exchange one byte in normal mode (8-bit, 256kHz, internal clock)
 uint8_t gb_link_transfer(uint8_t data);
+
+// Exchange one byte, at least the current gap after the previous one
+uint8_t gb_link_exchange(uint8_t data);
+
+// Set the time between bytes for gb_link_exchange, in timer ticks (~61us)
+void gb_link_set_gap(uint16_t ticks);
+uint16_t gb_link_gap(void);
 
 // Send the link detection byte, like the leader GB does while idle.
 // gb-companion only answers once a cartridge is inserted, by echoing the last

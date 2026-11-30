@@ -1,3 +1,4 @@
 -xc
 --target=arm-none-eabi
 -mcpu=arm7tdmi
+-Wno-unknown-attributes

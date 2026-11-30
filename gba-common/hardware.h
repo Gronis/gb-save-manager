@@ -16,6 +16,8 @@
 
 // Memory
 #define VRAM                    ((volatile uint16_t *)0x06000000)
+// Cartridge save memory (SRAM or FLASH). 8-bit access only.
+#define SAVE_MEMORY             ((volatile uint8_t *)0x0E000000)
 
 // Display
 #define REG_DISPCNT             (*(volatile uint16_t *)(REG_BASE + 0x00))
@@ -59,6 +61,15 @@
 #define REG_BLDALPHA            (*(volatile uint16_t *)(REG_BASE + 0x52))
 #define REG_BLDY                (*(volatile uint16_t *)(REG_BASE + 0x54))
 
+// Timers. Reading CNT_L gives the counter, writing it sets the reload value.
+#define REG_TM0CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x100))
+#define REG_TM0CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x102))
+#define REG_TM1CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x104))
+#define REG_TM1CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x106))
+
+#define TIMER_PRESCALER_1024    0x0003  // 16384Hz, one tick is ~61us
+#define TIMER_START             0x0080
+
 // Serial communication (link port)
 #define REG_SIODATA32           (*(volatile uint32_t *)(REG_BASE + 0x120))
 #define REG_SIOMULTI2           (*(volatile uint16_t *)(REG_BASE + 0x124))
@@ -93,5 +104,11 @@
 #define KEY_R                   0x0100
 #define KEY_L                   0x0200
 #define KEY_MASK                0x03FF
+
+// Game Pak wait states
+#define REG_WAITCNT             (*(volatile uint16_t *)(REG_BASE + 0x204))
+
+#define WAITCNT_SRAM_MASK       0x0003
+#define WAITCNT_SRAM_8          0x0003  // 8 cycles, needed for FLASH
 
 #endif // GBA_HARDWARE_H
