@@ -74,6 +74,9 @@ static bool exchange(uint16_t data, uint16_t expected, multiboot_error_t *error)
 // restart", which the caller does by calling again later.
 bool multiboot_probe(uint16_t *reply) {
     init_normal_mode_32bit();
+    // Other transfers may have just ended (e.g. gb_link_probe), so also wait
+    // before the first one, like the reference implementation does
+    wait_after_transfer();
     for (int i = 0; i < DETECT_ATTEMPTS; ++i) {
         *reply = transfer(CMD_DETECT);
         if (*reply == (REPLY_READY | CLIENT_BIT)) {

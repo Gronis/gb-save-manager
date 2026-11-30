@@ -41,12 +41,21 @@ typedef enum {
     GB_LINK_CARTRIDGE,          // Has a cartridge, waits for the leader
 } gb_link_state_t;
 
-// Send the link detection byte, like the leader GB does while idle.
+// Bytes sent by gb_link_probe. A BIOS that waits for multiboot counts the bits
+// of 32-bit words, and other counts would get it out of step with the
+// multiboot probes (seen on hardware as replies like 807Fh). The bytes must
+// still be separate with a gap between them: gb-companion needs time to get
+// ready for the next byte, and when it starts counting in the middle of
+// AAAAAAAAh it gets 55h, its signal to start a transfer.
+#define GB_LINK_PROBE_BYTES         4
+
+// Send the link detection byte, like the leader GB does while idle, but
+// GB_LINK_PROBE_BYTES times with the default gap between them (~3ms).
 // gb-companion answers LINK_CABLE_MAGIC_BYTE_NO_CARTRIDGE while it has no
 // cartridge, about once per screen update. With a cartridge it echoes the last
 // byte it received. The reply is stored in reply, for showing on screen when
-// debugging. Call at most once per frame, so gb-companion is ready for each
-// byte before it is sent.
+// debugging. Call at most once per frame, so gb-companion is ready for the
+// first byte.
 gb_link_state_t gb_link_probe(uint8_t *reply);
 
 #endif // GB_LINK_H
