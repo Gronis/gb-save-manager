@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stddef.h>
 #include "ui.h"
 #include "input.h"
 
@@ -30,11 +31,6 @@ void ui_status(const char *line1, const char *line2) {
     screen_flush();
 }
 
-void ui_error(const char *line1, const char *line2) {
-    ui_line(UI_ERROR_Y, line1);
-    ui_line(UI_ERROR_Y + LINE_HEIGHT, line2);
-}
-
 void ui_clear_error(void) {
     ui_clear_lines(UI_ERROR_Y, 2);
 }
@@ -63,4 +59,31 @@ uint16_t ui_wait_key(uint16_t mask) {
             return pressed;
         }
     }
+}
+
+#define MENU_LABEL_X            (UI_MARGIN_X + 10)
+
+void ui_menu(int y, const char *const *labels, const bool *enabled, int count, int selected) {
+    ui_clear_lines(y, count);
+    for (int i = 0; i < count; ++i) {
+        int line_y = y + i * LINE_HEIGHT;
+        if (i == selected) {
+            screen_draw_text(UI_MARGIN_X, line_y, ">", COLOR_TEXT);
+        }
+        bool is_enabled = enabled == NULL || enabled[i];
+        screen_draw_text(MENU_LABEL_X, line_y, labels[i],
+                         is_enabled ? COLOR_TEXT : COLOR_TEXT_DISABLED);
+    }
+}
+
+bool ui_menu_move(uint16_t pressed, int *selected, int count) {
+    if (pressed & KEY_UP) {
+        *selected = *selected == 0 ? count - 1 : *selected - 1;
+        return true;
+    }
+    if (pressed & KEY_DOWN) {
+        *selected = *selected == count - 1 ? 0 : *selected + 1;
+        return true;
+    }
+    return false;
 }

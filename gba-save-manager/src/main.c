@@ -14,8 +14,6 @@ __attribute__((section(".rodata.keep"), aligned(4), used))
 const char save_type_id[16] = "FLASH1M_V103";
 
 #define MENU_Y                  56
-#define MENU_CURSOR_X           UI_MARGIN_X
-#define MENU_LABEL_X            (UI_MARGIN_X + 10)
 
 enum {
     MODE_GB,
@@ -24,8 +22,8 @@ enum {
 };
 
 static const char *const mode_labels[MODE_COUNT] = {
-    [MODE_GB]  = "GB / GBC cartridge",
-    [MODE_GBA] = "GBA cartridge",
+    [MODE_GB]  = "GB / GBC",
+    [MODE_GBA] = "GBA",
 };
 
 static const bool mode_available[MODE_COUNT] = {
@@ -33,23 +31,11 @@ static const bool mode_available[MODE_COUNT] = {
     [MODE_GBA] = false,
 };
 
-static void draw_menu(int selected) {
-    ui_clear_lines(MENU_Y, MODE_COUNT);
-    for (int i = 0; i < MODE_COUNT; ++i) {
-        int y = MENU_Y + i * LINE_HEIGHT;
-        if (i == selected) {
-            screen_draw_text(MENU_CURSOR_X, y, ">", COLOR_TEXT);
-        }
-        screen_draw_text(MENU_LABEL_X, y, mode_labels[i],
-                         mode_available[i] ? COLOR_TEXT : COLOR_TEXT_DISABLED);
-    }
-}
-
 static void draw_main_screen(int selected) {
     ui_title("GBA Save Manager");
-    ui_line(UI_PROMPT_Y, "Choose cartridge type:");
+    ui_line(UI_PROMPT_Y, "Cartridge type:");
     ui_help("A: Select");
-    draw_menu(selected);
+    ui_menu(MENU_Y, mode_labels, mode_available, MODE_COUNT, selected);
 }
 
 int main(void) {
@@ -62,19 +48,14 @@ int main(void) {
         screen_wait_vblank();
         uint16_t pressed = input_update();
 
-        if (pressed & (KEY_UP | KEY_DOWN)) {
-            if (pressed & KEY_UP) {
-                selected = selected == 0 ? MODE_COUNT - 1 : selected - 1;
-            } else {
-                selected = selected == MODE_COUNT - 1 ? 0 : selected + 1;
-            }
-            draw_menu(selected);
+        if (ui_menu_move(pressed, &selected, MODE_COUNT)) {
+            ui_menu(MENU_Y, mode_labels, mode_available, MODE_COUNT, selected);
             ui_clear_lines(UI_STATUS_Y, 1);
         }
 
         if (pressed & KEY_A) {
             if (!mode_available[selected]) {
-                ui_line(UI_STATUS_Y, "Not available yet");
+                ui_line(UI_STATUS_Y, "Coming soon");
             } else {
                 run_gb_mode();
                 input_update();
