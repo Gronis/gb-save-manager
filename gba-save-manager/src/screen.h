@@ -14,8 +14,19 @@
 // Set up a 240x160 bitmap screen (mode 3) and clear it
 void screen_init(void);
 
-// Wait until the start of the next vertical blank
+// Drawing goes to a back buffer. Changed rows become visible when they are
+// copied to the screen during vertical blank, by these functions:
+
+// Wait until the start of the next vertical blank, and copy changed rows
+// (as many as there is time for)
 void screen_wait_vblank(void);
+
+// Wait until all changed rows are visible. Takes up to 3 frames.
+void screen_flush(void);
+
+// Copy some changed rows if in vertical blank right now, without waiting.
+// For loops that must not wait for the screen.
+void screen_present_if_vblank(void);
 
 void screen_fill_rect(int x, int y, int width, int height, uint16_t color);
 

@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include "screen.h"
 
 #define INCLUDE_BIN_DATA_DONT_USE_IN_HEADER
@@ -16,6 +17,57 @@
 // to read. This also catches a font image of the wrong size.
 _Static_assert(font_length == GLYPH_COUNT * GLYPH_SIZE,
                "font.png must be 128x64 pixels with 1 bit per pixel");
+
+// Everything is drawn into this back buffer first, and copied to VRAM (the
+// visible screen) during vertical blank. Drawing straight into VRAM showed
+// lines half drawn (flicker), since clearing and drawing a line can take
+// longer than a vertical blank.
+static uint16_t back_buffer[SCREEN_WIDTH * SCREEN_HEIGHT]
+    __attribute__((section(".ewram_bss"), aligned(4)));
+
+// Rows changed since they were last copied: top inclusive, bottom exclusive
+static int dirty_top = SCREEN_HEIGHT;
+static int dirty_bottom = 0;
+
+// Rows one vertical blank (~4.9ms) has time for. DMA from EWRAM to VRAM
+// takes ~8 cycles per 32-bit word, so 64 rows (7680 words) take ~3.7ms.
+#define ROWS_PER_VBLANK         64
+
+// Rows to copy when the vertical blank may already be partly over
+#define ROWS_PER_LATE_COPY      32
+#define LATE_COPY_LAST_LINE     200
+
+static void mark_dirty(int top, int bottom) {
+    if (top < 0) top = 0;
+    if (bottom > SCREEN_HEIGHT) bottom = SCREEN_HEIGHT;
+    if (top >= bottom) return;
+    if (top < dirty_top) dirty_top = top;
+    if (bottom > dirty_bottom) dirty_bottom = bottom;
+}
+
+static bool is_dirty(void) {
+    return dirty_top < dirty_bottom;
+}
+
+// Copy up to max_rows dirty rows, from the top, to VRAM
+static void copy_rows(int max_rows) {
+    if (!is_dirty()) {
+        return;
+    }
+    int bottom = dirty_bottom;
+    if (bottom - dirty_top > max_rows) {
+        bottom = dirty_top + max_rows;
+    }
+    uint32_t offset = dirty_top * SCREEN_WIDTH;
+    REG_DMA3SAD = (uint32_t)&back_buffer[offset];
+    REG_DMA3DAD = (uint32_t)&VRAM[offset];
+    REG_DMA3CNT = DMA_ENABLE | DMA_32BIT | ((bottom - dirty_top) * SCREEN_WIDTH / 2);
+    dirty_top = bottom;
+    if (!is_dirty()) {
+        dirty_top = SCREEN_HEIGHT;
+        dirty_bottom = 0;
+    }
+}
 
 static const uint8_t *get_glyph(char c) {
     uint8_t code = (uint8_t)c;
@@ -46,26 +98,50 @@ void screen_init(void) {
     REG_BG2PD = 0x100;
     REG_BG2X = 0;
     REG_BG2Y = 0;
+    // Nothing of ours is shown yet, so copy the whole screen at once
     screen_fill_rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, COLOR_BACKGROUND);
+    copy_rows(SCREEN_HEIGHT);
     REG_DISPCNT = MODE_3 | BG2_ON;
 }
 
 void screen_wait_vblank(void) {
     while (REG_VCOUNT >= SCREEN_HEIGHT);
     while (REG_VCOUNT < SCREEN_HEIGHT);
+    copy_rows(ROWS_PER_VBLANK);
 }
 
-void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
-    for (int py = y; py < y + height; ++py) {
-        for (int px = x; px < x + width; ++px) {
-            if (px >= 0 && px < SCREEN_WIDTH && py >= 0 && py < SCREEN_HEIGHT) {
-                VRAM[py * SCREEN_WIDTH + px] = color;
-            }
-        }
+void screen_flush(void) {
+    while (is_dirty()) {
+        screen_wait_vblank();
     }
 }
 
+void screen_present_if_vblank(void) {
+    uint16_t line = REG_VCOUNT;
+    if (line >= SCREEN_HEIGHT && line < LATE_COPY_LAST_LINE) {
+        copy_rows(ROWS_PER_LATE_COPY);
+    }
+}
+
+void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
+    int left = x < 0 ? 0 : x;
+    int top = y < 0 ? 0 : y;
+    int right = x + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + width;
+    int bottom = y + height > SCREEN_HEIGHT ? SCREEN_HEIGHT : y + height;
+    if (left >= right || top >= bottom) {
+        return;
+    }
+    for (int py = top; py < bottom; ++py) {
+        uint16_t *row = &back_buffer[py * SCREEN_WIDTH];
+        for (int px = left; px < right; ++px) {
+            row[px] = color;
+        }
+    }
+    mark_dirty(top, bottom);
+}
+
 int screen_draw_text(int x, int y, const char *text, uint16_t color) {
+    mark_dirty(y, y + GLYPH_SIZE);
     for (; *text != 0; ++text) {
         const uint8_t *glyph = get_glyph(*text);
         for (int gy = 0; gy < GLYPH_SIZE; ++gy) {
@@ -74,7 +150,7 @@ int screen_draw_text(int x, int y, const char *text, uint16_t color) {
             for (int px = x; row != 0; ++px, row <<= 1) {
                 if ((row & 0x80) && px >= 0 && px < SCREEN_WIDTH &&
                     py >= 0 && py < SCREEN_HEIGHT) {
-                    VRAM[py * SCREEN_WIDTH + px] = color;
+                    back_buffer[py * SCREEN_WIDTH + px] = color;
                 }
             }
         }

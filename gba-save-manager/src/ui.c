@@ -25,6 +25,9 @@ void ui_clear_lines(int y, int count) {
 void ui_status(const char *line1, const char *line2) {
     ui_line(UI_STATUS_Y, line1);
     ui_line(UI_STATUS_Y + LINE_HEIGHT, line2);
+    // Status often comes right before something slow (sync, erase, send),
+    // so make sure everything drawn so far is visible first
+    screen_flush();
 }
 
 void ui_error(const char *line1, const char *line2) {

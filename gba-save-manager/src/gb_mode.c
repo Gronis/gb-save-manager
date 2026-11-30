@@ -314,6 +314,8 @@ static void run_transfer(action_t action) {
         ui_progress(PROGRESS_Y, packet + 1, packets);
         draw_packet(packet + 1, packets);
         handle_gap_keys();
+        // Never wait for the screen here, gb-companion is waiting for us
+        screen_present_if_vblank();
     }
     ui_help("");
 

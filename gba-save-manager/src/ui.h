@@ -23,7 +23,8 @@ void ui_line(int y, const char *text);
 // Clear count lines starting at y
 void ui_clear_lines(int y, int count);
 
-// Two status lines at UI_STATUS_Y
+// Two status lines at UI_STATUS_Y. Returns once everything drawn so far is
+// visible, so it can be used right before something slow.
 void ui_status(const char *line1, const char *line2);
 
 // Two error lines at UI_ERROR_Y

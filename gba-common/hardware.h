@@ -61,6 +61,15 @@
 #define REG_BLDALPHA            (*(volatile uint16_t *)(REG_BASE + 0x52))
 #define REG_BLDY                (*(volatile uint16_t *)(REG_BASE + 0x54))
 
+// DMA channel 3. Writing CNT with DMA_ENABLE starts the copy right away; the
+// CPU waits until it is done.
+#define REG_DMA3SAD             (*(volatile uint32_t *)(REG_BASE + 0x0D4))
+#define REG_DMA3DAD             (*(volatile uint32_t *)(REG_BASE + 0x0D8))
+#define REG_DMA3CNT             (*(volatile uint32_t *)(REG_BASE + 0x0DC))
+
+#define DMA_32BIT               0x04000000
+#define DMA_ENABLE              0x80000000
+
 // Timers. Reading CNT_L gives the counter, writing it sets the reload value.
 #define REG_TM0CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x100))
 #define REG_TM0CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x102))
