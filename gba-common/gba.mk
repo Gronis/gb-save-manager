@@ -18,6 +18,9 @@
 
 GBA_COMMON			:=	$(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 
+# Headers shared by all GBA projects. Add to the dependencies of objects.
+GBA_HEADERS			:=	$(wildcard $(GBA_COMMON)/*.h)
+
 ###############################################################################
 # 	Tools
 ###############################################################################

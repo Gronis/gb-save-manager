@@ -25,6 +25,7 @@ SECTIONS
     } > ewram
 
     .rodata : {
+        KEEP(*(.rodata.keep))
         *(.rodata .rodata.*)
         . = ALIGN(4);
     } > ewram

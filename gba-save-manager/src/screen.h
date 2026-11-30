@@ -1,0 +1,29 @@
+#ifndef SCREEN_H
+#define SCREEN_H
+
+#include <stdint.h>
+#include "hardware.h"
+
+// Same look as gb-companion: black text on white
+#define COLOR_BACKGROUND        RGB5(31, 31, 31)
+#define COLOR_TEXT              RGB5( 0,  0,  0)
+#define COLOR_TEXT_DISABLED     RGB5(18, 18, 18)
+
+#define LINE_HEIGHT             10
+
+// Set up a 240x160 bitmap screen (mode 3) and clear it
+void screen_init(void);
+
+// Wait until the start of the next vertical blank
+void screen_wait_vblank(void);
+
+void screen_fill_rect(int x, int y, int width, int height, uint16_t color);
+
+// Draw text with the variable width font. Returns the x position after the
+// last character. Pixels outside the screen are skipped.
+int screen_draw_text(int x, int y, const char *text, uint16_t color);
+
+// Width in pixels that screen_draw_text would use for text
+int screen_text_width(const char *text);
+
+#endif // SCREEN_H

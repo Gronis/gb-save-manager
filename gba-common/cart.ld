@@ -25,6 +25,7 @@ SECTIONS
     } > rom
 
     .rodata : {
+        KEEP(*(.rodata.keep))
         *(.rodata .rodata.*)
         . = ALIGN(4);
     } > rom
