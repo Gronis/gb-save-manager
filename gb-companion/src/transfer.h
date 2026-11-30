@@ -35,6 +35,9 @@
 
 #define LINK_CABLE_ENABLE               ((uint8_t)0x80)
 #define LINK_CABLE_MAGIC_BYTE_SYNC      ((uint8_t)0xAA)
+// Answer of a worker without cartridge, so the leader can see that the worker
+// is running. Must not be AAh or 55h, or a leader takes it for a ready worker.
+#define LINK_CABLE_MAGIC_BYTE_NO_CARTRIDGE ((uint8_t)0xC3)
 
 #define PACKET_SIZE                     64
 
@@ -47,6 +50,6 @@ uint16_t ram_fn_get_number_of_pkts_sram (bool is_leader);
 void ram_fn_transfer_header(void);
 void ram_fn_perform_transfer(void);
 
-bool send_detect_link_cable_packet(bool use_internal_clock);
+bool send_detect_link_cable_packet(bool use_internal_clock, bool has_cartridge);
 
 #endif // TRANSFER_H

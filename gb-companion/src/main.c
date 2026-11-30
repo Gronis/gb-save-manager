@@ -47,6 +47,27 @@ void copy_ram_functions_to_ram(void) {
 void copy_ram_functions_to_ram(void) {}
 #endif // VRAM_VERSION
 
+// Not in transfer.c, since RAM code can not run on a GBA without cartridge.
+// A worker with cartridge echoes the last byte, without it answers that.
+// Note: on a GBA in GBC mode, the link port only works while the GB/GBC
+// switch in the cartridge slot is pressed (seen on hardware). So the leader
+// gets the answer without cartridge only once a cartridge is on its way in.
+bool send_detect_link_cable_packet(bool use_internal_clock, bool has_cartridge) {
+    uint8_t serial_data = *rSB;
+    bool connected = false;
+    if ((serial_data == LINK_CABLE_MAGIC_BYTE_SYNC) ||
+        (serial_data == (uint8_t)~LINK_CABLE_MAGIC_BYTE_SYNC) ){
+        connected = true;
+    }
+    if (use_internal_clock) {
+        *rSB = LINK_CABLE_MAGIC_BYTE_SYNC;
+    } else if (!has_cartridge) {
+        *rSB = LINK_CABLE_MAGIC_BYTE_NO_CARTRIDGE;
+    }
+    *rSC = LINK_CABLE_ENABLE | use_internal_clock;
+    return connected;
+}
+
 int main(void) {
     copy_ram_functions_to_ram();
     copy_tiles_to_vram();
@@ -67,7 +88,7 @@ int main(void) {
 
             bool new_is_leader = true;
             bool new_cartridge_state = true;
-            bool new_link_cable_state = false;
+            bool new_link_cable_state = link_cable_state;
 
             // Check Cartridge State
             for (uint8_t i = 0; i < 8; ++i){
@@ -97,14 +118,16 @@ int main(void) {
                 render_message(message);
             }
 
-            if (cartridge_state) {
-                new_link_cable_state = send_detect_link_cable_packet(is_leader);
-                // // It seems like if gb-companion_gbc.h is uneven, then addresses are misaligned.
-                // // Just add some dummy data to align the addresses. TODO Fix this for real
-                // __asm
-                //     nop
-                // __endasm;
+            // Only look again once the last byte was exchanged. Until then the
+            // answer written without cartridge is still in rSB.
+            if (!(*rSC & LINK_CABLE_ENABLE)) {
+                new_link_cable_state = send_detect_link_cable_packet(is_leader, cartridge_state);
             }
+            // // It seems like if gb-companion_gbc.h is uneven, then addresses are misaligned.
+            // // Just add some dummy data to align the addresses. TODO Fix this for real
+            // __asm
+            //     nop
+            // __endasm;
 
             if(link_cable_state != new_link_cable_state){
                 link_cable_state = new_link_cable_state;

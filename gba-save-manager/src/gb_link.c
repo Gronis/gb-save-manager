@@ -43,8 +43,14 @@ uint16_t gb_link_gap(void) {
     return gap;
 }
 
-bool gb_link_probe(uint8_t *reply) {
+gb_link_state_t gb_link_probe(uint8_t *reply) {
     *reply = gb_link_transfer(GB_LINK_MAGIC_BYTE_SYNC);
-    return *reply == GB_LINK_MAGIC_BYTE_SYNC ||
-           *reply == (uint8_t)~GB_LINK_MAGIC_BYTE_SYNC;
+    if (*reply == GB_LINK_MAGIC_BYTE_NO_CARTRIDGE) {
+        return GB_LINK_NO_CARTRIDGE;
+    }
+    if (*reply == GB_LINK_MAGIC_BYTE_SYNC ||
+        *reply == (uint8_t)~GB_LINK_MAGIC_BYTE_SYNC) {
+        return GB_LINK_CARTRIDGE;
+    }
+    return GB_LINK_NO_ANSWER;
 }

@@ -10,19 +10,22 @@
 #include "gb_protocol.h"
 #include "gb_companion_mb_bin.h"
 
-// Frames between looking for a 2nd GBA that waits for multiboot. This never
-// stops while waiting, also not while gb-companion answers: gb-companion can
-// see the cartridge and answer just before the 2nd GBA reboots from
-// inserting it. The probe words (6200h) can not be mistaken for the AAh or
-// 55h sync bytes of gb-companion, whatever bit they are received from.
+// Frames between looking for a 2nd GBA that waits for multiboot. This goes on
+// once gb-companion has a cartridge: gb-companion can see the cartridge and
+// answer just before the 2nd GBA reboots from inserting it. The probe words
+// (6200h) can not be mistaken for the AAh or 55h sync bytes of gb-companion,
+// whatever bit they are received from. It pauses while gb-companion answers
+// without cartridge: the BIOS can not be waiting then, and gb-companion would
+// read the probe words and show the link as lost.
 #define MULTIBOOT_PROBE_INTERVAL    5
 
 // Frames in a row gb-companion must answer before its cartridge counts as
 // ready, so an insert that ends in a reboot is not taken for a ready one
 #define COMPANION_READY_FRAMES      30
 
-// Frames in a row without answer before a ready gb-companion counts as gone.
-// Single missed answers are allowed while gb-companion is busy.
+// Frames in a row without answer before gb-companion counts as gone. Without
+// cartridge it answers about once per screen update, and with a cartridge
+// single missed answers are allowed while it is busy.
 #define COMPANION_LOST_FRAMES       30
 
 // Bytes sent to wait for gb-companion when starting a transfer. One byte
@@ -84,7 +87,8 @@ static int detail_hex(int x, uint32_t value, int digits) {
 }
 
 // "MB" is the last reply to a multiboot probe (7202 = BIOS waiting for an image),
-// "GB" the last reply to a gb-companion probe (AA or 55 = gb-companion ready),
+// "GB" the last reply to a gb-companion probe (AA or 55 = gb-companion ready,
+// C3 = gb-companion without cartridge),
 // "#" the number of times gb-companion was sent.
 static void draw_debug(uint16_t multiboot_reply, uint8_t gb_reply, int send_count) {
     screen_fill_rect(DEBUG_X, UI_HELP_Y, SCREEN_WIDTH - DEBUG_X, LINE_HEIGHT, COLOR_BACKGROUND);
@@ -112,10 +116,13 @@ static void draw_multiboot_error(multiboot_result_t result, const multiboot_erro
 // What the leader knows about the 2nd GBA, shown as a check list like the
 // state lines in gb-companion. Only replies tell the leader anything:
 //   link       The BIOS answered a multiboot probe, or gb-companion answered
-//   companion  gb-companion was sent (and has not been lost since)
-//   cartridge  gb-companion answered, which it only does with a cartridge
-// Between sending and inserting the cartridge gb-companion is silent, so a
-// pulled cable or a turned off GBA only shows once something else happens.
+//   companion  gb-companion was sent or answered (and has not been lost since)
+//   cartridge  gb-companion answered that it has a cartridge
+// gb-companion is lost when it stops answering, but only once it has answered
+// after being sent: it is silent while it starts. It is also silent until the
+// GB/GBC switch in the cartridge slot of the 2nd GBA is pressed: in GBC mode
+// the link port of a GBA only works while it is (seen on hardware). So the
+// answer without cartridge shows up only while the cartridge goes in.
 typedef struct {
     bool link;
     bool companion;
@@ -151,8 +158,9 @@ static action_t wait_for_worker(void) {
     int send_count = 0;
     int probe_timer = 0;
     int selected = 0;
-    int frames_with_reply = 0;
+    int frames_with_cartridge = 0;
     int frames_without_reply = 0;
+    bool companion_answered = false;
     uint16_t multiboot_reply = 0;
     uint8_t gb_reply = 0;
 
@@ -172,35 +180,56 @@ static action_t wait_for_worker(void) {
             }
         }
 
-        if (gb_link_probe(&gb_reply)) {
-            frames_without_reply = 0;
-            if (!checks.cartridge && ++frames_with_reply >= COMPANION_READY_FRAMES) {
-                // gb-companion answering means all of it works, also when it
-                // was sent before this screen (e.g. a restore was cancelled)
-                checks = (checklist_t) { true, true, true };
-                draw_checklist(&checks);
-                ui_clear_error();
-                ui_menu(UI_STATUS_Y, action_labels, NULL, ACTION_COUNT, selected);
-                ui_help("A: Select  B: Back");
-            }
-        } else {
-            frames_with_reply = 0;
-            if (checks.cartridge && ++frames_without_reply >= COMPANION_LOST_FRAMES) {
-                // A reboot with the cartridge in starts the GB game, which
-                // can not be multibooted
+        // gb-companion answering means the link works, also when it was sent
+        // before this screen (e.g. a restore was cancelled)
+        gb_link_state_t state = gb_link_probe(&gb_reply);
+        if (state == GB_LINK_NO_ANSWER) {
+            frames_with_cartridge = 0;
+            if (companion_answered && ++frames_without_reply >= COMPANION_LOST_FRAMES) {
+                // Turned off, or rebooted. A reboot with the cartridge in
+                // starts the GB game, which can not be multibooted.
+                companion_answered = false;
                 checks.companion = false;
                 checks.cartridge = false;
                 draw_checklist(&checks);
+                ui_clear_error();
                 ui_help("B: Back");
                 ui_status("Remove cartridge, restart 2nd GBA", "");
             }
+        } else {
+            companion_answered = true;
+            frames_without_reply = 0;
+        }
+
+        if (state == GB_LINK_NO_CARTRIDGE) {
+            frames_with_cartridge = 0;
+            if (!checks.companion || checks.cartridge) {
+                // Also when the cartridge was removed without a reboot
+                checks = (checklist_t) { true, true, false };
+                draw_checklist(&checks);
+                ui_clear_error();
+                ui_help("B: Back");
+                ui_status("Insert GB cartridge in 2nd GBA", "");
+            }
+        }
+
+        if (state == GB_LINK_CARTRIDGE && !checks.cartridge &&
+            ++frames_with_cartridge >= COMPANION_READY_FRAMES) {
+            checks = (checklist_t) { true, true, true };
+            draw_checklist(&checks);
+            ui_clear_error();
+            ui_menu(UI_STATUS_Y, action_labels, NULL, ACTION_COUNT, selected);
+            ui_help("A: Select  B: Back");
         }
 
         if (++probe_timer < MULTIBOOT_PROBE_INTERVAL) {
             continue;
         }
         probe_timer = 0;
-        bool bios_waiting = multiboot_probe(&multiboot_reply);
+        bool bios_waiting = false;
+        if (!companion_answered || checks.cartridge) {
+            bios_waiting = multiboot_probe(&multiboot_reply);
+        }
         draw_debug(multiboot_reply, gb_reply, send_count);
         if (!bios_waiting) {
             continue;
@@ -208,7 +237,8 @@ static action_t wait_for_worker(void) {
 
         // The 2nd GBA (re)booted and waits for gb-companion
         checks = (checklist_t) { true, false, false };
-        frames_with_reply = 0;
+        frames_with_cartridge = 0;
+        companion_answered = false;
         draw_checklist(&checks);
         ui_help("B: Back");
         ui_status("Sending...", "");
