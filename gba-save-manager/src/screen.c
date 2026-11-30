@@ -5,7 +5,8 @@
 #include "font_bin.h"
 
 // The font (assets/font.png) is 16x8 glyphs of 8x8 pixels, 1 bit per pixel,
-// one glyph per ASCII code. Bit 7 of each byte is the leftmost pixel. Glyphs
+// one glyph per ASCII code, plus TEXT_CHECK and TEXT_CROSS in the unused codes
+// below space. Bit 7 of each byte is the leftmost pixel. Glyphs
 // are left aligned in their cell, so the width of a glyph is how far right
 // its widest row reaches. The space glyph is empty and gets a fixed width.
 #define GLYPH_SIZE              8
@@ -71,7 +72,7 @@ static void copy_rows(int max_rows) {
 
 static const uint8_t *get_glyph(char c) {
     uint8_t code = (uint8_t)c;
-    if (code < ' ' || code >= GLYPH_COUNT) {
+    if (code >= GLYPH_COUNT) {
         code = '?';
     }
     return &font[code * GLYPH_SIZE];

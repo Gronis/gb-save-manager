@@ -11,6 +11,11 @@
 
 #define LINE_HEIGHT             10
 
+// Check mark and cross, same as in gb-companion. Put them in strings like
+// "Cartridge: " TEXT_CHECK, as separate string literals.
+#define TEXT_CHECK              "\x01"
+#define TEXT_CROSS              "\x02"
+
 // Set up a 240x160 bitmap screen (mode 3) and clear it
 void screen_init(void);
 

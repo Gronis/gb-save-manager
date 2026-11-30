@@ -24,6 +24,10 @@ uint8_t gb_link_transfer(uint8_t data);
 // Exchange one byte, at least the current gap after the previous one
 uint8_t gb_link_exchange(uint8_t data);
 
+// Function called over and over while gb_link_exchange waits between bytes,
+// e.g. to update the screen. NULL for none. It may make the wait longer.
+void gb_link_set_idle(void (*idle)(void));
+
 // Set the time between bytes for gb_link_exchange, in timer ticks (~61us)
 void gb_link_set_gap(uint16_t ticks);
 uint16_t gb_link_gap(void);

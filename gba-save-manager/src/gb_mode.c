@@ -109,21 +109,48 @@ static void draw_multiboot_error(multiboot_result_t result, const multiboot_erro
     }
 }
 
+// What the leader knows about the 2nd GBA, shown as a check list like the
+// state lines in gb-companion. Only replies tell the leader anything:
+//   link       The BIOS answered a multiboot probe, or gb-companion answered
+//   companion  gb-companion was sent (and has not been lost since)
+//   cartridge  gb-companion answered, which it only does with a cartridge
+// Between sending and inserting the cartridge gb-companion is silent, so a
+// pulled cable or a turned off GBA only shows once something else happens.
+typedef struct {
+    bool link;
+    bool companion;
+    bool cartridge;
+} checklist_t;
+
+#define CHECK_X                     (UI_MARGIN_X + 60)
+
+static void draw_check(int row, const char *label, bool ok) {
+    int y = UI_PROMPT_Y + row * LINE_HEIGHT;
+    ui_clear_lines(y, 1);
+    screen_draw_text(UI_MARGIN_X, y, label, COLOR_TEXT);
+    screen_draw_text(CHECK_X, y, ok ? TEXT_CHECK : TEXT_CROSS, COLOR_TEXT);
+}
+
+static void draw_checklist(const checklist_t *checks) {
+    draw_check(0, "Link Cable:", checks->link);
+    draw_check(1, "2nd GBA:", checks->companion);
+    draw_check(2, "Cartridge:", checks->cartridge);
+}
+
 // Send gb-companion to the 2nd GBA and wait until it has a GB cartridge.
 // Inserting the cartridge often reboots the 2nd GBA, so whenever its BIOS
 // waits for multiboot again, gb-companion is sent again without asking.
 // Returns what the user chose once the cartridge is ready.
 static action_t wait_for_worker(void) {
+    checklist_t checks = { false, false, false };
     ui_title("GB / GBC cartridge");
-    ui_line(UI_PROMPT_Y, "Connect GBC link cable");
-    ui_line(UI_PROMPT_Y + LINE_HEIGHT, "Turn on 2nd GBA without cartridge");
+    draw_checklist(&checks);
     ui_help("B: Back");
-    ui_status("Waiting for 2nd GBA", "");
+    ui_status("Connect link cable, turn on", "2nd GBA without cartridge");
 
     int send_count = 0;
     int probe_timer = 0;
     int selected = 0;
-    bool companion_ready = false;
     int frames_with_reply = 0;
     int frames_without_reply = 0;
     uint16_t multiboot_reply = 0;
@@ -136,7 +163,7 @@ static action_t wait_for_worker(void) {
         if (pressed & KEY_B) {
             return ACTION_CANCEL;
         }
-        if (companion_ready) {
+        if (checks.cartridge) {
             if (ui_menu_move(pressed, &selected, ACTION_COUNT)) {
                 ui_menu(UI_STATUS_Y, action_labels, NULL, ACTION_COUNT, selected);
             }
@@ -147,20 +174,25 @@ static action_t wait_for_worker(void) {
 
         if (gb_link_probe(&gb_reply)) {
             frames_without_reply = 0;
-            if (!companion_ready && ++frames_with_reply >= COMPANION_READY_FRAMES) {
-                companion_ready = true;
+            if (!checks.cartridge && ++frames_with_reply >= COMPANION_READY_FRAMES) {
+                // gb-companion answering means all of it works, also when it
+                // was sent before this screen (e.g. a restore was cancelled)
+                checks = (checklist_t) { true, true, true };
+                draw_checklist(&checks);
                 ui_clear_error();
                 ui_menu(UI_STATUS_Y, action_labels, NULL, ACTION_COUNT, selected);
                 ui_help("A: Select  B: Back");
             }
         } else {
             frames_with_reply = 0;
-            if (companion_ready && ++frames_without_reply >= COMPANION_LOST_FRAMES) {
+            if (checks.cartridge && ++frames_without_reply >= COMPANION_LOST_FRAMES) {
                 // A reboot with the cartridge in starts the GB game, which
                 // can not be multibooted
-                companion_ready = false;
-                ui_status("Lost 2nd GBA", "Restart it without cartridge");
+                checks.companion = false;
+                checks.cartridge = false;
+                draw_checklist(&checks);
                 ui_help("B: Back");
+                ui_status("Remove cartridge, restart 2nd GBA", "");
             }
         }
 
@@ -174,16 +206,20 @@ static action_t wait_for_worker(void) {
             continue;
         }
 
-        companion_ready = false;
+        // The 2nd GBA (re)booted and waits for gb-companion
+        checks = (checklist_t) { true, false, false };
         frames_with_reply = 0;
+        draw_checklist(&checks);
         ui_help("B: Back");
         ui_status("Sending...", "");
         multiboot_error_t error;
         multiboot_result_t result = multiboot_send(gb_companion_mb, gb_companion_mb_length, &error);
         if (result == MULTIBOOT_OK) {
             send_count++;
+            checks.companion = true;
+            draw_checklist(&checks);
             ui_clear_error();
-            ui_status("Insert GB cartridge", "");
+            ui_status("Insert GB cartridge in 2nd GBA", "");
         } else {
             draw_multiboot_error(result, &error);
             ui_status("Send failed, retrying", "");
@@ -300,6 +336,9 @@ static void run_transfer(action_t action) {
     draw_gap();
     input_update();
     ui_progress(PROGRESS_Y, 0, packets);
+    // Show progress while waiting between bytes, without ever waiting for the
+    // screen: gb-companion is waiting for us
+    gb_link_set_idle(screen_present_if_vblank);
     for (uint16_t packet = 0; packet < packets; ++packet) {
         gb_packet_result_t result = gb_transfer_packet(
             packet, &save_buffer[packet * GB_PACKET_SIZE], restore);
@@ -307,14 +346,14 @@ static void run_transfer(action_t action) {
             int x = detail(result == GB_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
             x = detail_text(x, " differs at packet ");
             screen_draw_dec(x, DETAIL_Y, packet, COLOR_TEXT_DISABLED);
+            gb_link_set_idle(NULL);
             fail("Transfer failed");
             return;
         }
         ui_progress(PROGRESS_Y, packet + 1, packets);
         handle_gap_keys();
-        // Never wait for the screen here, gb-companion is waiting for us
-        screen_present_if_vblank();
     }
+    gb_link_set_idle(NULL);
     ui_help("");
 
     if (!restore) {
