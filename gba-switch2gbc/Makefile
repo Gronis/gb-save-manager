@@ -75,7 +75,7 @@ all: $(BUILD_DIR) $(BUILD_DIR)/$(BIN)
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/$(ELF): $(GBA_CRT0) $(OFILES) $(GBA_LDSCRIPT) $(GBA_COMMON)/debug_sections.ld
+$(BUILD_DIR)/$(ELF): $(GBA_CRT0) $(GBA_LIBC) $(OFILES) $(GBA_LDSCRIPT) $(GBA_COMMON)/debug_sections.ld
 	$(LD) $(LDFLAGS) $(GBA_LDFLAGS) $(GBA_CRT0) $(OFILES) $(GBA_LIBS) -Wl,-Map,$(BUILD_DIR)/$(notdir $@).map -o $@
 
 $(BUILD_DIR)/$(BIN): $(BUILD_DIR)/vram_code.checked

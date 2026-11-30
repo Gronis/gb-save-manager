@@ -23,6 +23,10 @@ void screen_fill_rect(int x, int y, int width, int height, uint16_t color);
 // last character. Pixels outside the screen are skipped.
 int screen_draw_text(int x, int y, const char *text, uint16_t color);
 
+// Draw value as hex with the given number of digits (1-8). Returns the x
+// position after the last digit.
+int screen_draw_hex(int x, int y, uint32_t value, int digits, uint16_t color);
+
 // Width in pixels that screen_draw_text would use for text
 int screen_text_width(const char *text);
 

@@ -37,10 +37,11 @@ OFILES				:=	$(foreach file,$(OFILES), $(BUILD_DIR)/$(notdir $(file)))
 
 GB_MB_PROJ			:=	$(basename $(GB_MB_ROM))
 GB_MB_BUILD_DIR		:=	$(OUTPUT)/$(GB_MB_PROJ)
-PAYLOAD_GB_HEADER	:=	$(GB_MB_PROJ)_gba.h
+PAYLOAD_GB			:=	$(BUILD_DIR)/gb_companion_mb.bin
+PAYLOAD_GB_HEADER	:=	$(BUILD_DIR)/gb_companion_mb_bin.h
 FONT_HEADER			:=	$(BUILD_DIR)/font_bin.h
 
-INCLUDES			:=	-Isrc -I../gba-common -I$(BUILD_DIR) -I$(GB_MB_BUILD_DIR)
+INCLUDES			:=	-Isrc -I../gba-common -I$(BUILD_DIR)
 
 
 DEFINES				:= 	
@@ -63,10 +64,10 @@ all: $(BUILD_DIR) $(BUILD_DIR)/$(BIN) $(BUILD_DIR)/save_type.checked
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/$(PROJECTNAME).elf: $(GBA_CRT0) $(OFILES) $(GBA_LDSCRIPT) $(GBA_COMMON)/debug_sections.ld
+$(BUILD_DIR)/$(PROJECTNAME).elf: $(GBA_CRT0) $(GBA_LIBC) $(OFILES) $(GBA_LDSCRIPT) $(GBA_COMMON)/debug_sections.ld
 	$(LD) $(LDFLAGS) $(GBA_LDFLAGS) $(GBA_CRT0) $(OFILES) $(GBA_LIBS) -Wl,-Map,$(BUILD_DIR)/$(notdir $@).map -o $@
 
-$(OFILES): $(HEADERS) $(GBA_HEADERS) $(GB_MB_BUILD_DIR)/$(PAYLOAD_GB_HEADER) $(FONT_HEADER)
+$(OFILES): $(HEADERS) $(GBA_HEADERS) $(PAYLOAD_GB_HEADER) $(FONT_HEADER)
 
 $(BUILD_DIR)/%.o: src/%.c
 	$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -c $< -o $@
@@ -86,8 +87,11 @@ $(BUILD_DIR)/%.png: ../assets/%.png
 %_bin.h: %.bin
 	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
 
-%_gba.h: %.gba
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
+# Multiboot payloads, padded with zeros to a multiple of 16 bytes as required
+# by multiboot. Zeros also survive bin2c, which strips trailing FFh bytes.
+$(PAYLOAD_GB): $(GB_MB_BUILD_DIR)/$(GB_MB_ROM)
+	cp $< $@
+	truncate -s %16 $@
 
 $(GB_MB_BUILD_DIR)/$(GB_MB_ROM): ../$(GB_MB_PROJ:_mb=)/* ../$(GB_MB_PROJ:_mb=)/*/*
 	@(cd .. && make $(GB_MB_PROJ) OUTPUT=$(OUTPUT))

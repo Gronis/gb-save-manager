@@ -59,6 +59,25 @@
 #define REG_BLDALPHA            (*(volatile uint16_t *)(REG_BASE + 0x52))
 #define REG_BLDY                (*(volatile uint16_t *)(REG_BASE + 0x54))
 
+// Serial communication (link port)
+#define REG_SIODATA32           (*(volatile uint32_t *)(REG_BASE + 0x120))
+#define REG_SIOMULTI2           (*(volatile uint16_t *)(REG_BASE + 0x124))
+#define REG_SIOMULTI3           (*(volatile uint16_t *)(REG_BASE + 0x126))
+#define REG_SIOCNT              (*(volatile uint16_t *)(REG_BASE + 0x128))
+#define REG_RCNT                (*(volatile uint16_t *)(REG_BASE + 0x134))
+
+// SIOCNT in normal mode
+#define SIO_CLK_INT             0x0001  // Internal clock, this side is master
+#define SIO_2MHZ                0x0002  // Internal clock at 2MHz instead of 256kHz
+#define SIO_RDY                 0x0004  // SI input state (read only)
+#define SIO_SO_HIGH             0x0008  // SO output when not transferring
+#define SIO_START               0x0080  // Start transfer, cleared when done
+#define SIO_8BIT                0x0000
+#define SIO_32BIT               0x1000
+
+// RCNT: let SIOCNT select the mode (normal, multiplayer or UART)
+#define R_NORMAL                0x0000
+
 // Keypad. Bits are 0 when the key is pressed.
 #define REG_KEYINPUT            (*(volatile uint16_t *)(REG_BASE + 0x130))
 
