@@ -19,6 +19,8 @@ start:
     or  b                               ; and join with reg a which holds if we are in GB/CGB mode
     ld  hl, #_rDeviceModeBootup
     ld  (hl), a
+    ld  sp, #_STACK_PTR                 ; Below _rDeviceModeBootup: the boot ROM leaves sp at 0xFFFE,
+                                        ; and calls would overwrite it with a return address
     jp _main
 
 .globl _execute_code
