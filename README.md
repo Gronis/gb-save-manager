@@ -36,7 +36,12 @@ What you need is:
 
 \* Since DMG locks down the cartridge slot, maximum 1 of this device can be used unless you modify the power switch.
 
-⚠️ If you have a gba flash cart, don't try to use it with a gba emulator such as Goomba. That won't work. I'm planning to make a gba version that can be booted from a gba flashcart. You would need to wait for that version.
+### I only have a GBA flash cartridge
+⚠️ If you have a gba flash cart, don't try to use it with a gba emulator such as Goomba. That won't work. I'm planning to make a gba version that can be booted from a gba flashcart. You would need to wait for that version. 
+
+**UPDATE**: beta version here: https://github.com/Gronis/gb-save-manager/issues/8 
+
+This version uses multiboot to send over the worker software over the link cable when the gameboy advance is showing its boot logo. So no need to swap the flash cartridge in and out like for the GB version. This should make it much faster to hot-swap the game cartridge on the worker unit since the leader just sends it over after an accidental reboot.
 
 ## Save file size
 ⚠️ Since version 1.2, the default save size has been changed from 32kB to 128kB. This was to support the Gameboy Camera. However, this makes some tools and emulators not work with the save file because it is too big.
