@@ -34,6 +34,15 @@ void ui_clear_error(void);
 // Help line at the bottom
 void ui_help(const char *text);
 
+// Grey line with details, e.g. on errors, at UI_DETAIL_Y. ui_detail clears
+// the line and starts it, the others continue it at x. All return the x
+// position after what they drew.
+#define UI_DETAIL_Y             UI_ERROR_Y
+int ui_detail(const char *text);
+int ui_detail_text(int x, const char *text);
+int ui_detail_hex(int x, uint32_t value, int digits);
+int ui_detail_dec(int x, uint32_t value);
+
 // Progress bar across the screen at y, filled done/total
 void ui_progress(int y, uint32_t done, uint32_t total);
 

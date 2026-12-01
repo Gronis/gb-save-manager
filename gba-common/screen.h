@@ -1,8 +1,12 @@
-#ifndef SCREEN_H
-#define SCREEN_H
+#ifndef GBA_SCREEN_H
+#define GBA_SCREEN_H
+
+// Bitmap screen (mode 3) with the font of gb-companion's text images, for the
+// leader and gba-companion
 
 #include <stdint.h>
 #include "hardware.h"
+#include "iwram.h"
 
 // Same look as gb-companion: black text on white
 #define COLOR_BACKGROUND        RGB5(31, 31, 31)
@@ -16,11 +20,23 @@
 #define TEXT_CHECK              "\x01"
 #define TEXT_CROSS              "\x02"
 
-// Set up a 240x160 bitmap screen (mode 3) and clear it
+// Set up a 240x160 bitmap screen and clear it. Drawing goes to a back
+// buffer, and changed rows become visible when they are copied to the screen
+// during vertical blank (by screen_wait_vblank, screen_flush and
+// screen_present_if_vblank).
 void screen_init(void);
 
-// Drawing goes to a back buffer. Changed rows become visible when they are
-// copied to the screen during vertical blank, by these functions:
+// Or: show the top left SCREEN_ZOOMED_WIDTH x SCREEN_ZOOMED_HEIGHT pixels
+// zoomed in 2x with the affine registers, like gba-switch2gbc shows
+// gb-companion. Drawing goes straight to the screen, so it never has to wait
+// for a vertical blank: gba-companion draws between bytes of a transfer.
+#define SCREEN_ZOOMED_WIDTH     (SCREEN_WIDTH / 2)
+#define SCREEN_ZOOMED_HEIGHT    (SCREEN_HEIGHT / 2)
+void screen_init_zoomed(void);
+
+// Function called over and over while waiting for a vertical blank. NULL for
+// none.
+void screen_set_idle(void (*idle)(void));
 
 // Wait until the start of the next vertical blank, and copy changed rows
 // (as many as there is time for)
@@ -33,7 +49,10 @@ void screen_flush(void);
 // For loops that must not wait for the screen.
 void screen_present_if_vblank(void);
 
-void screen_fill_rect(int x, int y, int width, int height, uint16_t color);
+IWRAM_CODE void screen_fill_rect(int x, int y, int width, int height, uint16_t color);
+
+// Draw 8x8 pixels, one byte per row, bit 7 leftmost. Only set bits are drawn.
+IWRAM_CODE void screen_draw_bits(int x, int y, const uint8_t rows[8], uint16_t color);
 
 // Draw text with the variable width font. Returns the x position after the
 // last character. Pixels outside the screen are skipped.
@@ -49,4 +68,4 @@ int screen_draw_dec(int x, int y, uint32_t value, uint16_t color);
 // Width in pixels that screen_draw_text would use for text
 int screen_text_width(const char *text);
 
-#endif // SCREEN_H
+#endif // GBA_SCREEN_H

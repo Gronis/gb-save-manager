@@ -1,34 +1,34 @@
 #include <stdbool.h>
 #include <stddef.h>
-#include "gb_mode.h"
+#include "save_mode.h"
 #include "hardware.h"
 #include "flash.h"
+#include "save.h"
+#include "link.h"
 #include "ui.h"
 #include "input.h"
 #include "multiboot.h"
-#include "gb_link.h"
-#include "gb_protocol.h"
-#include "gb_companion_mb_bin.h"
+#include "leader_protocol.h"
 
 // Frames between looking for a 2nd GBA that waits for multiboot. This goes on
-// once gb-companion has a cartridge: gb-companion can see the cartridge and
+// once the companion has a cartridge: the companion can see the cartridge and
 // answer just before the 2nd GBA reboots from inserting it. The probe words
-// (6200h) can not be mistaken for the AAh or 55h sync bytes of gb-companion,
-// whatever bit they are received from. It pauses while gb-companion answers
-// without cartridge: the BIOS can not be waiting then, and gb-companion would
-// read the probe words and show the link as lost.
+// (6200h) can not be mistaken for the AAh or 55h sync bytes of the
+// companions, whatever bit they are received from. It pauses while the
+// companion answers without cartridge: the BIOS can not be waiting then, and
+// gb-companion would read the probe words and show the link as lost.
 #define MULTIBOOT_PROBE_INTERVAL    5
 
-// Frames in a row gb-companion must answer before its cartridge counts as
+// Frames in a row the companion must answer before its cartridge counts as
 // ready, so an insert that ends in a reboot is not taken for a ready one
 #define COMPANION_READY_FRAMES      30
 
-// Frames in a row without answer before gb-companion counts as gone. Without
-// cartridge it answers about once per screen update, and with a cartridge
-// single missed answers are allowed while it is busy.
+// Frames in a row without answer before the companion counts as gone.
+// gb-companion without cartridge answers about once per screen update, and
+// single missed answers are allowed while a companion is busy.
 #define COMPANION_LOST_FRAMES       30
 
-// Bytes sent to wait for gb-companion when starting a transfer. One byte
+// Bytes sent to wait for the companion when starting a transfer. One byte
 // takes about one gap (~1ms), so this is ~2s.
 #define SYNC_ATTEMPTS               2000
 
@@ -36,11 +36,16 @@
 // the first packet. The leader GB waits ~120ms plus its own drawing.
 #define FRAMES_BEFORE_TRANSFER      30
 
+// Polls (~1ms apart) while gba-companion reads the save before a backup,
+// which takes up to ~250ms (128kB FLASH)
+#define PREPARE_ATTEMPTS            3000
+
+// Polls (~1ms apart) while gba-companion writes the save after a restore.
+// 128kB FLASH takes a few seconds to erase and write, 8kB EEPROM ~10s.
+#define DONE_ATTEMPTS               60000
+
 // Last probe replies and send count are shown here, for debugging the link
 #define DEBUG_X                     120
-
-// Grey line with details on errors (chip ID, link words, cartridge type)
-#define DETAIL_Y                    UI_ERROR_Y
 
 #define INFO_Y                      UI_PROMPT_Y
 #define PROGRESS_Y                  (UI_PROMPT_Y + 3 * LINE_HEIGHT)
@@ -48,7 +53,7 @@
 // The whole save is kept here: received completely before writing it to
 // save memory, and read completely from save memory before sending it.
 // FLASH erase and write times can then never delay the link.
-static uint8_t save_buffer[GB_MAX_SAVE_SIZE] __attribute__((section(".ewram_bss"), aligned(4)));
+static uint8_t save_buffer[SAVE_MAX_SIZE] __attribute__((section(".ewram_bss"), aligned(4)));
 
 typedef enum {
     ACTION_CANCEL,
@@ -56,7 +61,7 @@ typedef enum {
     ACTION_RESTORE,
 } action_t;
 
-// Shown once the GB cartridge is ready
+// Shown once the cartridge is ready
 static const char *const action_labels[] = { "Backup SAVE", "Restore SAVE" };
 static const action_t action_choices[] = { ACTION_BACKUP, ACTION_RESTORE };
 #define ACTION_COUNT                2
@@ -72,57 +77,61 @@ static const char *const multiboot_errors[] = {
     [MULTIBOOT_ERROR_TRANSFER]      = "Transfer",
 };
 
-// Start a grey detail line. Returns the x position to continue at.
-static int detail(const char *text) {
-    ui_clear_lines(DETAIL_Y, 1);
-    return screen_draw_text(UI_MARGIN_X, DETAIL_Y, text, COLOR_TEXT_DISABLED);
-}
+static const char *const save_type_names[SAVE_TYPE_COUNT] = {
+    [SAVE_NONE]         = "none",
+    [SAVE_SRAM_32K]     = "SRAM",
+    [SAVE_FLASH_64K]    = "FLASH",
+    [SAVE_FLASH_128K]   = "FLASH",
+    [SAVE_EEPROM_512]   = "EEPROM",
+    [SAVE_EEPROM_8K]    = "EEPROM",
+};
 
-static int detail_text(int x, const char *text) {
-    return screen_draw_text(x, DETAIL_Y, text, COLOR_TEXT_DISABLED);
-}
+// Why writing a save failed, on this flash cart or the cartridge
+static const char *const save_errors[SAVE_RESULT_COUNT] = {
+    [SAVE_OK]                   = "",
+    [SAVE_ERROR_WRITE]          = "Save memory did not take the SAVE",
+    [SAVE_ERROR_VERIFY]         = "SAVE reads back differently",
+    [SAVE_ERROR_UNSUPPORTED]    = "Atmel FLASH not supported",
+};
 
-static int detail_hex(int x, uint32_t value, int digits) {
-    return screen_draw_hex(x, DETAIL_Y, value, digits, COLOR_TEXT_DISABLED);
-}
-
-// "MB" is the last reply to a multiboot probe (7202 = BIOS waiting for an image),
-// "GB" the last reply to a gb-companion probe (AA or 55 = gb-companion ready,
-// C3 = gb-companion without cartridge),
-// "#" the number of times gb-companion was sent.
-static void draw_debug(uint16_t multiboot_reply, uint8_t gb_reply, int send_count) {
+// "MB" is the last reply to a multiboot probe (7202 = BIOS waiting for an
+// image), "LINK" the last reply to a companion probe (AA or 55 = companion
+// ready, C3 = companion without cartridge), "#" the number of times the
+// companion was sent.
+static void draw_debug(uint16_t multiboot_reply, uint8_t reply, int send_count) {
     screen_fill_rect(DEBUG_X, UI_HELP_Y, SCREEN_WIDTH - DEBUG_X, LINE_HEIGHT, COLOR_BACKGROUND);
     int x = screen_draw_text(DEBUG_X, UI_HELP_Y, "MB ", COLOR_TEXT_DISABLED);
     x = screen_draw_hex(x, UI_HELP_Y, multiboot_reply, 4, COLOR_TEXT_DISABLED);
-    x = screen_draw_text(x, UI_HELP_Y, " GB ", COLOR_TEXT_DISABLED);
-    x = screen_draw_hex(x, UI_HELP_Y, gb_reply, 2, COLOR_TEXT_DISABLED);
+    x = screen_draw_text(x, UI_HELP_Y, " LINK ", COLOR_TEXT_DISABLED);
+    x = screen_draw_hex(x, UI_HELP_Y, reply, 2, COLOR_TEXT_DISABLED);
     x = screen_draw_text(x, UI_HELP_Y, " #", COLOR_TEXT_DISABLED);
     screen_draw_dec(x, UI_HELP_Y, send_count, COLOR_TEXT_DISABLED);
 }
 
 // E.g. "Header: 6200 > 7202, got FFFF" (sent > expected, received)
 static void draw_multiboot_error(multiboot_result_t result, const multiboot_error_t *error) {
-    int x = detail(multiboot_errors[result]);
+    int x = ui_detail(multiboot_errors[result]);
     if (result != MULTIBOOT_ERROR_IMAGE && result != MULTIBOOT_ERROR_TRANSFER) {
-        x = detail_text(x, ": ");
-        x = detail_hex(x, error->sent, 4);
-        x = detail_text(x, " > ");
-        x = detail_hex(x, error->expected, 4);
-        x = detail_text(x, ", got ");
-        detail_hex(x, error->received, 4);
+        x = ui_detail_text(x, ": ");
+        x = ui_detail_hex(x, error->sent, 4);
+        x = ui_detail_text(x, " > ");
+        x = ui_detail_hex(x, error->expected, 4);
+        x = ui_detail_text(x, ", got ");
+        ui_detail_hex(x, error->received, 4);
     }
 }
 
 // What the leader knows about the 2nd GBA, shown as a check list like the
-// state lines in gb-companion. Only replies tell the leader anything:
-//   link       The BIOS answered a multiboot probe, or gb-companion answered
-//   companion  gb-companion was sent or answered (and has not been lost since)
-//   cartridge  gb-companion answered that it has a cartridge
-// gb-companion is lost when it stops answering, but only once it has answered
-// after being sent: it is silent while it starts. It is also silent until the
-// GB/GBC switch in the cartridge slot of the 2nd GBA is pressed: in GBC mode
-// the link port of a GBA only works while it is (seen on hardware). So the
-// answer without cartridge shows up only while the cartridge goes in.
+// state lines in the companions. Only replies tell the leader anything:
+//   link       The BIOS answered a multiboot probe, or the companion answered
+//   companion  The companion was sent or answered (and has not been lost since)
+//   cartridge  The companion answered that it has a cartridge
+// The companion is lost when it stops answering, but only once it has
+// answered after being sent: it is silent while it starts. gb-companion is
+// also silent until the GB/GBC switch in the cartridge slot of the 2nd GBA is
+// pressed: in GBC mode the link port of a GBA only works while it is (seen on
+// hardware). So its answer without cartridge shows up only while the
+// cartridge goes in.
 typedef struct {
     bool link;
     bool companion;
@@ -144,16 +153,16 @@ static void draw_checklist(const checklist_t *checks) {
     draw_check(2, "Cartridge:", checks->cartridge);
 }
 
-// Send gb-companion to the 2nd GBA and wait until it has a GB cartridge.
+// Send the companion to the 2nd GBA and wait until it has a cartridge.
 // Inserting the cartridge often reboots the 2nd GBA, so whenever its BIOS
-// waits for multiboot again, gb-companion is sent again without asking.
+// waits for multiboot again, the companion is sent again without asking.
 // Returns what the user chose once the cartridge is ready.
-static action_t wait_for_worker(void) {
+static action_t wait_for_worker(const companion_t *companion) {
     checklist_t checks = { false, false, false };
-    ui_title("GB / GBC cartridge");
+    ui_title(companion->title);
     draw_checklist(&checks);
     ui_help("B: Back");
-    ui_status("Connect link cable, turn on", "2nd GBA without cartridge");
+    ui_status(companion->connect_text[0], companion->connect_text[1]);
 
     int send_count = 0;
     int probe_timer = 0;
@@ -161,8 +170,10 @@ static action_t wait_for_worker(void) {
     int frames_with_cartridge = 0;
     int frames_without_reply = 0;
     bool companion_answered = false;
+    // Whether insert_text is shown, rather than sent_text
+    bool insert_shown = false;
     uint16_t multiboot_reply = 0;
-    uint8_t gb_reply = 0;
+    uint8_t reply = 0;
 
     input_update();
     while (true) {
@@ -180,40 +191,41 @@ static action_t wait_for_worker(void) {
             }
         }
 
-        // gb-companion answering means the link works, also when it was sent
-        // before this screen (e.g. a restore was cancelled)
-        gb_link_state_t state = gb_link_probe(&gb_reply);
-        if (state == GB_LINK_NO_ANSWER) {
+        // The companion answering means the link works, also when it was
+        // sent before this screen (e.g. a restore was cancelled)
+        leader_probe_t state = leader_probe(&reply);
+        if (state == LEADER_NO_ANSWER) {
             frames_with_cartridge = 0;
             if (companion_answered && ++frames_without_reply >= COMPANION_LOST_FRAMES) {
                 // Turned off, or rebooted. A reboot with the cartridge in
-                // starts the GB game, which can not be multibooted.
+                // starts the game, which can not be multibooted.
                 companion_answered = false;
                 checks.companion = false;
                 checks.cartridge = false;
                 draw_checklist(&checks);
                 ui_clear_error();
                 ui_help("B: Back");
-                ui_status("Remove cartridge, restart 2nd GBA", "");
+                ui_status(companion->restart_text, "");
             }
         } else {
             companion_answered = true;
             frames_without_reply = 0;
         }
 
-        if (state == GB_LINK_NO_CARTRIDGE) {
+        if (state == LEADER_NO_CARTRIDGE) {
             frames_with_cartridge = 0;
-            if (!checks.companion || checks.cartridge) {
+            if (!checks.companion || checks.cartridge || !insert_shown) {
                 // Also when the cartridge was removed without a reboot
+                insert_shown = true;
                 checks = (checklist_t) { true, true, false };
                 draw_checklist(&checks);
                 ui_clear_error();
                 ui_help("B: Back");
-                ui_status("Insert GB cartridge in 2nd GBA", "");
+                ui_status(companion->insert_text, "");
             }
         }
 
-        if (state == GB_LINK_CARTRIDGE && !checks.cartridge &&
+        if (state == LEADER_CARTRIDGE && !checks.cartridge &&
             ++frames_with_cartridge >= COMPANION_READY_FRAMES) {
             checks = (checklist_t) { true, true, true };
             draw_checklist(&checks);
@@ -230,12 +242,12 @@ static action_t wait_for_worker(void) {
         if (!companion_answered || checks.cartridge) {
             bios_waiting = multiboot_probe(&multiboot_reply);
         }
-        draw_debug(multiboot_reply, gb_reply, send_count);
+        draw_debug(multiboot_reply, reply, send_count);
         if (!bios_waiting) {
             continue;
         }
 
-        // The 2nd GBA (re)booted and waits for gb-companion
+        // The 2nd GBA (re)booted and waits for the companion
         checks = (checklist_t) { true, false, false };
         frames_with_cartridge = 0;
         companion_answered = false;
@@ -243,13 +255,14 @@ static action_t wait_for_worker(void) {
         ui_help("B: Back");
         ui_status("Sending...", "");
         multiboot_error_t error;
-        multiboot_result_t result = multiboot_send(gb_companion_mb, gb_companion_mb_length, &error);
+        multiboot_result_t result = multiboot_send(companion->image, companion->image_length, &error);
         if (result == MULTIBOOT_OK) {
             send_count++;
             checks.companion = true;
             draw_checklist(&checks);
             ui_clear_error();
-            ui_status("Insert GB cartridge in 2nd GBA", "");
+            insert_shown = companion->sent_text == NULL;
+            ui_status(insert_shown ? companion->insert_text : companion->sent_text, "");
         } else {
             draw_multiboot_error(result, &error);
             ui_status("Send failed, retrying", "");
@@ -267,11 +280,11 @@ static void fail(const char *text) {
 // The save memory of this flash cart must be 128kB FLASH (see main.c)
 static bool check_save_memory(const char *title) {
     ui_title(title);
-    if (flash_init() == FLASH_SIZE_128K) {
+    if (save_flash_type() == SAVE_FLASH_128K) {
         return true;
     }
-    int x = detail("Save memory ID ");
-    detail_hex(x, flash_id(), 4);
+    int x = ui_detail("Save memory ID ");
+    ui_detail_hex(x, flash_id(), 4);
     fail("Save type must be FLASH 128K");
     return false;
 }
@@ -287,16 +300,17 @@ static bool is_empty(const uint8_t *data, uint32_t len) {
 
 // Read the save to restore, and ask before overwriting the cartridge save
 static bool confirm_restore(void) {
-    flash_read(0, save_buffer, GB_MAX_SAVE_SIZE);
+    save_read(SAVE_FLASH_128K, save_buffer, SAVE_MAX_SIZE);
     ui_line(UI_PROMPT_Y, "Overwrite SAVE on cartridge?");
-    if (is_empty(save_buffer, GB_MAX_SAVE_SIZE)) {
+    if (is_empty(save_buffer, SAVE_MAX_SIZE)) {
         ui_line(UI_PROMPT_Y + LINE_HEIGHT, "Warning: SAVE is empty!");
     }
     ui_help("A: Restore  B: Cancel");
     return ui_wait_key(KEY_A | KEY_B) == KEY_A;
 }
 
-static void draw_cartridge_info(const gb_header_t *worker, uint32_t size) {
+// The size, and on the grey line what the companion sent about the cartridge
+static void draw_cartridge_info(const link_header_t *worker, uint32_t size) {
     ui_clear_lines(INFO_Y, 2);
     int x = screen_draw_text(UI_MARGIN_X, INFO_Y, "SAVE size: ", COLOR_TEXT);
     if (size >= 1024) {
@@ -306,123 +320,155 @@ static void draw_cartridge_info(const gb_header_t *worker, uint32_t size) {
         x = screen_draw_dec(x, INFO_Y, size, COLOR_TEXT);
         screen_draw_text(x, INFO_Y, " bytes", COLOR_TEXT);
     }
-    x = detail("Cartridge type ");
-    x = detail_hex(x, worker->mbc, 2);
-    x = detail_text(x, ", RAM size ");
-    detail_hex(x, worker->sram_size, 2);
+    if (leader_is_gba_cartridge(worker)) {
+        uint8_t type = worker->sram_size < SAVE_TYPE_COUNT ? worker->sram_size : SAVE_NONE;
+        x = ui_detail("Save type ");
+        ui_detail_text(x, save_type_names[type]);
+    } else {
+        x = ui_detail("Cartridge type ");
+        x = ui_detail_hex(x, worker->mbc, 2);
+        x = ui_detail_text(x, ", RAM size ");
+        ui_detail_hex(x, worker->sram_size, 2);
+    }
+}
+
+static void draw_save_error(uint8_t result) {
+    if (result < SAVE_RESULT_COUNT) {
+        ui_detail(save_errors[result]);
+    } else {
+        int x = ui_detail("Error ");
+        ui_detail_hex(x, result, 2);
+    }
 }
 
 // The time between bytes can be changed during the transfer, to find out
-// how fast gb-companion can go on real hardware
+// how fast the companions can go on real hardware
 static void draw_gap(void) {
     ui_clear_lines(UI_HELP_Y, 1);
     int x = screen_draw_text(UI_MARGIN_X, UI_HELP_Y, "L/R speed: ", COLOR_TEXT_DISABLED);
-    x = screen_draw_dec(x, UI_HELP_Y, gb_link_gap() * 61, COLOR_TEXT_DISABLED);
+    x = screen_draw_dec(x, UI_HELP_Y, leader_gap() * LINK_TICK_US, COLOR_TEXT_DISABLED);
     screen_draw_text(x, UI_HELP_Y, "us per byte", COLOR_TEXT_DISABLED);
 }
 
 static void handle_gap_keys(void) {
     uint16_t pressed = input_update();
-    uint16_t gap = gb_link_gap();
-    if ((pressed & KEY_L) && gap < GB_LINK_GAP_MAX) {
-        gb_link_set_gap(gap + 1);
+    uint16_t gap = leader_gap();
+    if ((pressed & KEY_L) && gap < LEADER_GAP_MAX) {
+        leader_set_gap(gap + 1);
         draw_gap();
     }
-    if ((pressed & KEY_R) && gap > GB_LINK_GAP_MIN) {
-        gb_link_set_gap(gap - 1);
+    if ((pressed & KEY_R) && gap > LEADER_GAP_MIN) {
+        leader_set_gap(gap - 1);
         draw_gap();
     }
 }
 
+// Only gba-companion polls: it reads and writes the whole save at once
+static bool poll(uint8_t tag, uint32_t attempts, uint8_t *value) {
+    leader_set_gap(LEADER_GAP_DEFAULT);
+    link_set_idle(screen_present_if_vblank);
+    bool answered = leader_poll(tag, attempts, value);
+    link_set_idle(NULL);
+    return answered;
+}
+
 static void run_transfer(action_t action) {
     bool restore = action == ACTION_RESTORE;
-    uint8_t mode = restore ? GB_TRANSFER_MODE_RESTORE : GB_TRANSFER_MODE_BACKUP;
+    uint8_t mode = restore ? LINK_TRANSFER_MODE_RESTORE : LINK_TRANSFER_MODE_BACKUP;
 
     ui_clear_lines(UI_PROMPT_Y, 5);
     ui_clear_error();
     ui_help("");
     ui_status("Connecting...", "");
-    gb_link_set_gap(GB_LINK_GAP_DEFAULT);
-    if (!gb_sync(SYNC_ATTEMPTS)) {
+    leader_set_gap(LEADER_GAP_DEFAULT);
+    if (!leader_sync(SYNC_ATTEMPTS)) {
         fail("No answer from 2nd GBA");
         return;
     }
 
-    gb_header_t leader = gb_leader_header(mode);
-    gb_header_t worker = gb_exchange_header(&leader);
-    uint16_t packets = gb_packet_count(&worker);
-    uint32_t size = packets * GB_PACKET_SIZE;
+    link_header_t leader = leader_header(mode);
+    link_header_t worker = leader_exchange_header(&leader);
+    bool gba_cartridge = leader_is_gba_cartridge(&worker);
+    // The save type may change: some EEPROM sizes are only found out now
+    if (gba_cartridge && !poll(LINK_PREPARED, PREPARE_ATTEMPTS, &worker.sram_size)) {
+        fail("No answer from 2nd GBA");
+        return;
+    }
+    uint32_t size = leader_save_size(&worker);
     draw_cartridge_info(&worker, size);
-    if (packets == 0) {
+    if (size == 0) {
         fail("No SAVE, or unsupported cartridge");
         return;
     }
+    uint16_t packets = size / LINK_PACKET_SIZE;
 
     ui_status(restore ? "Restoring SAVE..." : "Backing up SAVE...", "");
-    for (int i = 0; i < FRAMES_BEFORE_TRANSFER; ++i) {
-        screen_wait_vblank();
+    if (!gba_cartridge) {
+        for (int i = 0; i < FRAMES_BEFORE_TRANSFER; ++i) {
+            screen_wait_vblank();
+        }
     }
 
+    leader_set_gap(gba_cartridge ? LEADER_GAP_GBA_CARTRIDGE : LEADER_GAP_DEFAULT);
     draw_gap();
     input_update();
     ui_progress(PROGRESS_Y, 0, packets);
     // Show progress while waiting between bytes, without ever waiting for the
-    // screen: gb-companion is waiting for us
-    gb_link_set_idle(screen_present_if_vblank);
+    // screen: the companion is waiting for us
+    link_set_idle(screen_present_if_vblank);
     for (uint16_t packet = 0; packet < packets; ++packet) {
-        gb_packet_result_t result = gb_transfer_packet(
-            packet, &save_buffer[packet * GB_PACKET_SIZE], restore);
-        if (result != GB_PACKET_OK) {
-            int x = detail(result == GB_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
-            x = detail_text(x, " differs at packet ");
-            screen_draw_dec(x, DETAIL_Y, packet, COLOR_TEXT_DISABLED);
-            gb_link_set_idle(NULL);
+        leader_packet_t result = leader_transfer_packet(
+            packet, &save_buffer[packet * LINK_PACKET_SIZE], restore);
+        if (result != LEADER_PACKET_OK) {
+            int x = ui_detail(result == LEADER_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
+            x = ui_detail_text(x, " differs at packet ");
+            ui_detail_dec(x, packet);
+            link_set_idle(NULL);
             fail("Transfer failed");
             return;
         }
         ui_progress(PROGRESS_Y, packet + 1, packets);
         handle_gap_keys();
     }
-    gb_link_set_idle(NULL);
+    link_set_idle(NULL);
     ui_help("");
 
-    if (!restore) {
+    uint8_t result = SAVE_OK;
+    if (restore && gba_cartridge) {
+        ui_status("Writing SAVE on cartridge...", "");
+        if (!poll(LINK_DONE, DONE_ATTEMPTS, &result)) {
+            fail("No answer from 2nd GBA");
+            return;
+        }
+    } else if (!restore) {
         ui_status("Writing SAVE...", "");
-        if (!flash_erase()) {
-            detail("Erase failed");
-            fail("Writing SAVE failed");
-            return;
-        }
-        if (!flash_write(0, save_buffer, size)) {
-            detail("Write failed");
-            fail("Writing SAVE failed");
-            return;
-        }
-        int32_t mismatch = flash_verify(0, save_buffer, size);
-        if (mismatch >= 0) {
-            int x = detail("Differs at ");
-            detail_hex(x, mismatch, 5);
-            fail("Writing SAVE failed");
-            return;
-        }
-        ui_status("Backup done!", "Start another game before using SAVE");
-    } else {
+        result = save_write(SAVE_FLASH_128K, save_buffer, size);
+    }
+    if (result != SAVE_OK) {
+        draw_save_error(result);
+        fail("Writing SAVE failed");
+        return;
+    }
+
+    if (restore) {
         ui_status("Restore done!", "");
+    } else {
+        ui_status("Backup done!", "Start another game before using SAVE");
     }
     ui_help("B: Back");
     ui_wait_key(KEY_B);
 }
 
-void run_gb_mode(void) {
+void run_save_mode(const companion_t *companion) {
     while (true) {
-        action_t action = wait_for_worker();
+        action_t action = wait_for_worker(companion);
         if (action == ACTION_CANCEL) {
             return;
         }
         if (!check_save_memory(action == ACTION_RESTORE ? "Restore SAVE" : "Backup SAVE")) {
             return;
         }
-        // gb-companion keeps waiting for the leader, so going back to
+        // The companions keep waiting for the leader, so going back to
         // waiting is fine if the restore is not confirmed
         if (action == ACTION_RESTORE && !confirm_restore()) {
             continue;

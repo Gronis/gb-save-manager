@@ -1,5 +1,7 @@
 #include <stdbool.h>
+#include <stddef.h>
 #include "screen.h"
+#include "iwram.h"
 
 #define INCLUDE_BIN_DATA_DONT_USE_IN_HEADER
 #include "font_bin.h"
@@ -9,6 +11,7 @@
 // below space. Bit 7 of each byte is the leftmost pixel. Glyphs
 // are left aligned in their cell, so the width of a glyph is how far right
 // its widest row reaches. The space glyph is empty and gets a fixed width.
+// gb-companion's text images are drawn with the same glyphs.
 #define GLYPH_SIZE              8
 #define GLYPH_COUNT             128
 #define LETTER_SPACING          1
@@ -19,16 +22,21 @@
 _Static_assert(font_length == GLYPH_COUNT * GLYPH_SIZE,
                "font.png must be 128x64 pixels with 1 bit per pixel");
 
-// Everything is drawn into this back buffer first, and copied to VRAM (the
-// visible screen) during vertical blank. Drawing straight into VRAM showed
-// lines half drawn (flicker), since clearing and drawing a line can take
-// longer than a vertical blank.
+// Normally everything is drawn into this back buffer first, and copied to
+// VRAM (the visible screen) during vertical blank. Drawing straight into VRAM
+// showed lines half drawn (flicker), since clearing and drawing a line can
+// take longer than a vertical blank.
 static uint16_t back_buffer[SCREEN_WIDTH * SCREEN_HEIGHT]
     __attribute__((section(".ewram_bss"), aligned(4)));
+
+// Where drawing goes: the back buffer, or VRAM when zoomed
+static volatile uint16_t *target = back_buffer;
 
 // Rows changed since they were last copied: top inclusive, bottom exclusive
 static int dirty_top = SCREEN_HEIGHT;
 static int dirty_bottom = 0;
+
+static void (*idle_function)(void) = NULL;
 
 // Rows one vertical blank (~4.9ms) has time for. DMA from EWRAM to VRAM
 // takes ~8 cycles per 32-bit word, so 64 rows (7680 words) take ~3.7ms.
@@ -38,7 +46,9 @@ static int dirty_bottom = 0;
 #define ROWS_PER_LATE_COPY      32
 #define LATE_COPY_LAST_LINE     200
 
-static void mark_dirty(int top, int bottom) {
+// Inlined: the drawing functions in IWRAM can not call code in ROM directly
+__attribute__((always_inline)) static inline void mark_dirty(int top, int bottom) {
+    if (target != back_buffer) return;
     if (top < 0) top = 0;
     if (bottom > SCREEN_HEIGHT) bottom = SCREEN_HEIGHT;
     if (top >= bottom) return;
@@ -90,24 +100,48 @@ static int get_glyph_width(const uint8_t *glyph) {
     return width == 0 ? SPACE_WIDTH : width;
 }
 
-void screen_init(void) {
-    // Mode 3 draws background 2 as a bitmap through its affine registers.
-    // Set them to identity so one VRAM pixel is one screen pixel.
-    REG_BG2PA = 0x100;
+static void set_affine(int16_t scale) {
+    // Mode 3 draws background 2 as a bitmap through its affine registers:
+    // how far the bitmap moves per screen pixel, from the top left corner
+    REG_BG2PA = scale;
     REG_BG2PB = 0;
     REG_BG2PC = 0;
-    REG_BG2PD = 0x100;
+    REG_BG2PD = scale;
     REG_BG2X = 0;
     REG_BG2Y = 0;
+}
+
+void screen_init(void) {
+    set_affine(0x100);
     // Nothing of ours is shown yet, so copy the whole screen at once
     screen_fill_rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, COLOR_BACKGROUND);
     copy_rows(SCREEN_HEIGHT);
     REG_DISPCNT = MODE_3 | BG2_ON;
 }
 
+void screen_init_zoomed(void) {
+    REG_DISPCNT = 0;
+    target = VRAM;
+    set_affine(0x80);
+    screen_fill_rect(0, 0, SCREEN_ZOOMED_WIDTH, SCREEN_ZOOMED_HEIGHT, COLOR_BACKGROUND);
+    REG_DISPCNT = MODE_3 | BG2_ON;
+}
+
+void screen_set_idle(void (*idle)(void)) {
+    idle_function = idle;
+}
+
+static void wait_while_vcount(bool in_vblank) {
+    while ((REG_VCOUNT >= SCREEN_HEIGHT) == in_vblank) {
+        if (idle_function != NULL) {
+            idle_function();
+        }
+    }
+}
+
 void screen_wait_vblank(void) {
-    while (REG_VCOUNT >= SCREEN_HEIGHT);
-    while (REG_VCOUNT < SCREEN_HEIGHT);
+    wait_while_vcount(true);
+    wait_while_vcount(false);
     copy_rows(ROWS_PER_VBLANK);
 }
 
@@ -124,7 +158,7 @@ void screen_present_if_vblank(void) {
     }
 }
 
-void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
+IWRAM_CODE void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
     int left = x < 0 ? 0 : x;
     int top = y < 0 ? 0 : y;
     int right = x + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + width;
@@ -133,7 +167,7 @@ void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
         return;
     }
     for (int py = top; py < bottom; ++py) {
-        uint16_t *row = &back_buffer[py * SCREEN_WIDTH];
+        volatile uint16_t *row = &target[py * SCREEN_WIDTH];
         for (int px = left; px < right; ++px) {
             row[px] = color;
         }
@@ -141,20 +175,24 @@ void screen_fill_rect(int x, int y, int width, int height, uint16_t color) {
     mark_dirty(top, bottom);
 }
 
-int screen_draw_text(int x, int y, const char *text, uint16_t color) {
-    mark_dirty(y, y + GLYPH_SIZE);
-    for (; *text != 0; ++text) {
-        const uint8_t *glyph = get_glyph(*text);
-        for (int gy = 0; gy < GLYPH_SIZE; ++gy) {
-            int py = y + gy;
-            uint8_t row = glyph[gy];
-            for (int px = x; row != 0; ++px, row <<= 1) {
-                if ((row & 0x80) && px >= 0 && px < SCREEN_WIDTH &&
-                    py >= 0 && py < SCREEN_HEIGHT) {
-                    back_buffer[py * SCREEN_WIDTH + px] = color;
-                }
+IWRAM_CODE void screen_draw_bits(int x, int y, const uint8_t rows[8], uint16_t color) {
+    for (int row = 0; row < 8; ++row) {
+        int py = y + row;
+        uint8_t bits = rows[row];
+        for (int px = x; bits != 0; ++px, bits <<= 1) {
+            if ((bits & 0x80) && px >= 0 && px < SCREEN_WIDTH &&
+                py >= 0 && py < SCREEN_HEIGHT) {
+                target[py * SCREEN_WIDTH + px] = color;
             }
         }
+    }
+    mark_dirty(y, y + 8);
+}
+
+int screen_draw_text(int x, int y, const char *text, uint16_t color) {
+    for (; *text != 0; ++text) {
+        const uint8_t *glyph = get_glyph(*text);
+        screen_draw_bits(x, y, glyph, color);
         x += get_glyph_width(glyph) + LETTER_SPACING;
     }
     return x;

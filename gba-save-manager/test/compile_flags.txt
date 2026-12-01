@@ -2,3 +2,7 @@
 -std=gnu17
 -I
 ../src
+-I
+../../gba-common
+-I
+../../gba-companion/src

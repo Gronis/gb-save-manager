@@ -1,0 +1,189 @@
+// gba-companion: the worker for GBA cartridges. gba-save-manager (the leader)
+// sends it to a 2nd GBA by multiboot. It backs up or restores the save of the
+// GBA cartridge in that GBA, over a GBC link cable.
+//
+// It works, looks and talks like gb-companion (gb-companion/src/main.c) does
+// as the worker, so the leader treats both the same way. The differences come
+// from the cartridges: GBA saves have other types and sizes, and can only be
+// read and written as a whole (see link_protocol.h).
+
+#include <stdbool.h>
+#include <stddef.h>
+#include "hardware.h"
+#include "screen.h"
+#include "link.h"
+#include "link_protocol.h"
+#include "save.h"
+#include "messages.h"
+#include "worker_protocol.h"
+
+// Frames the cartridge must be in with the same header before looking for
+// its save type, as inserting it takes a moment
+#define CARTRIDGE_STABLE_FRAMES     30
+
+// Frames without a sync byte from the leader before the link counts as lost.
+// The leader probes every frame, but not while it sends gb-companion or shows
+// another screen.
+#define LINK_LOST_FRAMES            60
+
+// The whole save is kept here: read completely before sending it, and
+// received completely before writing it. Reading and writing the cartridge
+// can then never delay the link.
+static uint8_t save_buffer[SAVE_MAX_SIZE] __attribute__((section(".ewram_bss"), aligned(4)));
+
+static bool has_cartridge;
+static uint8_t save_type;
+static int frames_since_sync = LINK_LOST_FRAMES;
+// Draw the messages again
+static bool state_changed = true;
+
+static void run_transfer(void);
+
+// Answer the leader while idle, like gb-companion's main loop with
+// send_detect_link_cable_packet and wait_for_other_device. Runs over and over,
+// and starts the transfer right away when the leader asks for it: the leader
+// sends the header ~1ms later.
+static void serve_link(void) {
+    if (!link_done()) {
+        return;
+    }
+    uint8_t received = link_received();
+    if (received == LINK_MAGIC_BYTE_SYNC || received == (uint8_t)~LINK_MAGIC_BYTE_SYNC) {
+        frames_since_sync = 0;
+    }
+    if (worker_is_sync(received, has_cartridge)) {
+        run_transfer();
+    }
+    link_send(worker_idle_answer(has_cartridge));
+}
+
+static void render_progress_and_data(uint32_t done, uint32_t total) {
+    render_progress(done, total);
+    render_data_tile(&save_buffer[(done - 1) * LINK_PACKET_SIZE]);
+}
+
+// Like the transfer part of gb-companion's main. Returns only if the leader
+// stopped before the transfer started.
+static void run_transfer(void) {
+    link_header_t own = {
+        .device_mode = LINK_DEVICE_MODE_AGB,
+        .transfer_mode = LINK_TRANSFER_MODE_NO_ACTION,
+        .mbc = LINK_MBC_GBA_CARTRIDGE,
+        .rom_size = 0,
+        .sram_size = save_type,
+    };
+    link_header_t leader;
+    if (!worker_exchange_header(&own, &leader)) {
+        return;
+    }
+    bool restore = (leader.transfer_mode & LINK_TRANSFER_MODE_RESTORE) != 0;
+    bool backup = (leader.transfer_mode & LINK_TRANSFER_MODE_BACKUP) != 0;
+    if (!restore && !backup) {
+        return;
+    }
+
+    clear_message();
+    render_message(restore ? message_restoring_save : message_backing_up_save);
+    render_progress_bar();
+    if (restore) {
+        save_type = save_check_before_restore(save_type);
+    }
+    uint32_t size = save_size(save_type);
+    if (backup) {
+        save_read(save_type, save_buffer, size);
+    }
+    if (size != 0) {
+        render_save_size(size);
+    }
+    if (!worker_answer_poll(LINK_PREPARED | save_type) || size == 0) {
+        // Back to waiting, the leader shows why
+        clear_save_size();
+        state_changed = true;
+        return;
+    }
+
+    worker_result_t result = worker_transfer(save_buffer, size, restore, render_progress_and_data);
+    bool ok = result == WORKER_OK;
+    if (restore && ok) {
+        uint8_t written = save_write(save_type, save_buffer, size);
+        worker_answer_poll(LINK_DONE | written);
+        ok = written == SAVE_OK;
+    }
+
+    clear_message_below_first_row();
+    render_message(ok ? message_transfer_done : message_transfer_error);
+
+    // User has to turn off console here
+    while (true);
+}
+
+int main(void) {
+    REG_WAITCNT = WAITCNT_GAME;
+    screen_init_zoomed();
+    render_message(message_header);
+    link_worker_init();
+
+    bool link_state = false;
+    bool answering = false;
+    uint32_t cartridge_id = 0;
+    int stable_frames = 0;
+    // A cartridge in already (the 2nd GBA started with START + SELECT held)
+    // is checked right away, before answering the leader at all: the leader
+    // would ask for a cartridge while there is one.
+    bool booted_with_cartridge = save_cartridge_id() != 0;
+
+    while (true) {
+        screen_wait_vblank();
+        if (frames_since_sync < LINK_LOST_FRAMES) {
+            frames_since_sync++;
+        }
+
+        // A cartridge counts once it was in for a while and its save type is
+        // known. Removing it counts right away.
+        uint32_t id = save_cartridge_id();
+        if (id != cartridge_id) {
+            cartridge_id = id;
+            stable_frames = 0;
+            if (has_cartridge) {
+                has_cartridge = false;
+                save_type = SAVE_NONE;
+                state_changed = true;
+                render_message(message_cartridge_state_error);
+            }
+        }
+        if (id != 0 && !has_cartridge &&
+            (booted_with_cartridge || ++stable_frames >= CARTRIDGE_STABLE_FRAMES)) {
+            save_type = save_detect(answering ? serve_link : NULL);
+            if (save_cartridge_id() == id) {
+                has_cartridge = true;
+                state_changed = true;
+                render_message(message_cartridge_state_ok);
+            }
+        }
+        booted_with_cartridge = false;
+        if (!answering) {
+            answering = true;
+            link_send(worker_idle_answer(has_cartridge));
+            screen_set_idle(serve_link);
+        }
+
+        bool new_link_state = frames_since_sync < LINK_LOST_FRAMES;
+        if (link_state != new_link_state) {
+            link_state = new_link_state;
+            state_changed = true;
+            render_message(link_state ? message_link_cable_state_ok : message_link_cable_state_error);
+        }
+
+        if (state_changed) {
+            state_changed = false;
+            clear_message();
+            if (!has_cartridge) {
+                render_message(message_insert_gba_cartridge);
+            } else if (!link_state) {
+                render_message(message_insert_gbc_link_cable);
+            } else {
+                render_message(message_waiting_for_leader);
+            }
+        }
+    }
+}

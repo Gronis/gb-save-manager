@@ -18,6 +18,9 @@
 #define VRAM                    ((volatile uint16_t *)0x06000000)
 // Cartridge save memory (SRAM or FLASH). 8-bit access only.
 #define SAVE_MEMORY             ((volatile uint8_t *)0x0E000000)
+// Cartridge ROM
+#define ROM                     ((const volatile uint8_t *)0x08000000)
+#define ROM_MAX_SIZE            0x02000000
 
 // Display
 #define REG_DISPCNT             (*(volatile uint16_t *)(REG_BASE + 0x00))
@@ -75,7 +78,10 @@
 #define REG_TM0CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x102))
 #define REG_TM1CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x104))
 #define REG_TM1CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x106))
+#define REG_TM2CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x108))
+#define REG_TM2CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x10A))
 
+#define TIMER_PRESCALER_64      0x0002  // 262144Hz, one tick is ~3.8us
 #define TIMER_PRESCALER_1024    0x0003  // 16384Hz, one tick is ~61us
 #define TIMER_START             0x0080
 
@@ -119,5 +125,8 @@
 
 #define WAITCNT_SRAM_MASK       0x0003
 #define WAITCNT_SRAM_8          0x0003  // 8 cycles, needed for FLASH
+// What most games use: SRAM 8 cycles, ROM 3/1 cycles, EEPROM (WS2) 8 cycles
+// for the first access, and the prefetch buffer on
+#define WAITCNT_GAME            0x4317
 
 #endif // GBA_HARDWARE_H

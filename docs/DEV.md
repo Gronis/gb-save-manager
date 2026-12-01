@@ -9,7 +9,7 @@ Link Cable (2x GB/GBP/GBC/GBAs):
 - ~~(GB) QR SAVE Backup~~
 - ~~(GB) Audio Cable SAVE Backup~~
 
-### gb-save-manager.gba (Not started)
+### gba-save-manager.gba (Beta)
 
 Link Cable (2x GBAs):
 - (GB)  SAVE Backup/Restore
@@ -25,13 +25,14 @@ Link Cable (2x GBAs):
 - `gb-companion.gbc` Base ROM with all functionallity, runs in VRAM
 - `gb-companion_ram.gbc` Same but runs in WRAM instead
 - `gb-companion_mb.gba` Wraps `gb-companion.gbc` so it can be booted from gba mode
-- `gba-companion_mb.gba` (Not started) Same as `gb-companion.gbc` but for gba cartridges
+- `gba-companion_mb.gba` Same as `gb-companion.gbc` but for gba cartridges. Plain GBA code, made to
+  look the same as `gb-companion` on a GBA (its tile images, zoomed in 2x with the affine registers)
 
 #### ROM inclusion structure:
 - gb-save-manager.gb
   - gb-companion.gbc
   - gb-companion_ram.gbc
-- gb-save-manager.gba
+- gba-save-manager.gba
   - gb-companion_mb.gba
     - gb-companion.gbc
   - gba-companion_mb.gba
@@ -55,3 +56,20 @@ Link Cable (2x GBAs):
   - If started from GB/GBC switch execution to  gb-companion_ram (WRAM)
 - Code runs as normal from RAM/VRAM until data transfer should start:
   - Switch execution to RAM which handles data transfer for both leader and worker
+
+#### `gba-save-manager.gba` codeflow:
+- The leader runs from a GBA flash cartridge (FLASH 128kB save) and picks GB/GBC or GBA mode.
+  Both modes use the same screens (`save_mode.c`), only the companion it sends differs (`payload.c`).
+- It sends the companion to the 2nd GBA by multiboot over a GBC link cable whenever that GBA's BIOS waits for one.
+  For GBA games, the 2nd GBA can boot with the game inserted by holding START + SELECT during the boot logo.
+- Both companions talk the protocol of `gb-companion/src/transfer.c`. `gba-companion` adds two polls, since GBA saves
+  are read and written as a whole: see `gba-common/link_protocol.h`.
+- `gba-companion` looks like `gb-companion` on a GBA: same font (`assets/font.png`, which the text images of
+  `gb-companion` were drawn with), same positions, zoomed in 2x with the affine registers.
+- `gba-common` holds what both GBA programs use: screen and font, link port, save memory (SRAM, FLASH, EEPROM),
+  the protocol constants, and the shared build (`project.mk`).
+- `gba-companion` finds the save type by searching the game ROM for the ID string of Nintendo's save library
+  (SRAM, FLASH 64/128kB, EEPROM). EEPROM size (512 bytes or 8kB) is found by reading it as 8kB: a 512 byte
+  EEPROM gives the same data for every block then. An 8kB EEPROM with the same data everywhere looks the same,
+  so before a restore a test block is written to find out.
+- Host tests: `make -C gba-save-manager/test` (`test_gba_protocol` runs the leader against `gba-companion`'s side as they are).

@@ -7,6 +7,7 @@
 #include "multiboot.h"
 #include "hardware.h"
 #include "bios.h"
+#include "link.h"
 
 #define HEADER_SIZE             0xC0
 #define MIN_DATA_SIZE           0x100
@@ -33,29 +34,16 @@
 #define REPLY_HIGH_BYTE         0xFF00
 
 // GBATEK: "After each transfer, master should wait for Start bit cleared in
-// SIOCNT register, followed by a 36us delay." Two changes of VCOUNT is at
-// least one full scanline, which is 73us.
-static void wait_after_transfer(void) {
-    for (int i = 0; i < 2; ++i) {
-        uint16_t line = REG_VCOUNT;
-        while (REG_VCOUNT == line);
-    }
-}
-
-static void init_normal_mode_32bit(void) {
-    REG_RCNT = R_NORMAL;
-    REG_SIOCNT = SIO_32BIT | SIO_CLK_INT;
-}
+// SIOCNT register, followed by a 36us delay." The reference implementation
+// waits ~2 scanlines before each transfer, also the first: other transfers
+// may have just ended (e.g. a probe of the companion). 2 timer ticks are at
+// least 122us.
+#define GAP                     2
 
 // Send 16 bits and return the client's reply. In normal mode the master sends
 // 32 bits with the upper half zero, and the reply is in the upper half.
 static uint16_t transfer(uint16_t data) {
-    REG_SIODATA32 = data;
-    REG_SIOCNT |= SIO_START;
-    while (REG_SIOCNT & SIO_START);
-    uint16_t reply = REG_SIODATA32 >> 16;
-    wait_after_transfer();
-    return reply;
+    return link_exchange(data, 32, GAP) >> 16;
 }
 
 static bool exchange(uint16_t data, uint16_t expected, multiboot_error_t *error) {
@@ -73,10 +61,6 @@ static bool exchange(uint16_t data, uint16_t expected, multiboot_error_t *error)
 // 7202h when ready. GBATEK: send up to 15 times, then "delay 1/16s and
 // restart", which the caller does by calling again later.
 bool multiboot_probe(uint16_t *reply) {
-    init_normal_mode_32bit();
-    // Other transfers may have just ended (e.g. gb_link_probe), so also wait
-    // before the first one, like the reference implementation does
-    wait_after_transfer();
     for (int i = 0; i < DETECT_ATTEMPTS; ++i) {
         *reply = transfer(CMD_DETECT);
         if (*reply == (REPLY_READY | CLIENT_BIT)) {
@@ -94,8 +78,6 @@ multiboot_result_t multiboot_send(const uint8_t *image, uint32_t size,
         (data_size & 0xF) != 0) {
         return MULTIBOOT_ERROR_IMAGE;
     }
-
-    init_normal_mode_32bit();
 
     if (!exchange(CMD_CONFIRM_CLIENTS | CLIENT_BIT, REPLY_READY | CLIENT_BIT, error)) {
         return MULTIBOOT_ERROR_CLIENTS;
@@ -157,6 +139,8 @@ multiboot_result_t multiboot_send(const uint8_t *image, uint32_t size,
         .boot_srcp = image + HEADER_SIZE,
         .boot_endp = image + size,
     };
+    // The BIOS sends the image with the link still in 32-bit normal mode
+    link_wait(GAP);
     if (bios_multiboot(&param, MULTIBOOT_MODE_NORMAL_256KHZ) != 0) {
         return MULTIBOOT_ERROR_TRANSFER;
     }

@@ -1,11 +1,11 @@
 #include "flash.h"
 #include "hardware.h"
+#include "iwram.h"
 
 // Everything that accesses the chip runs from IWRAM (see flash.h). All chip
 // access goes through chip_read and chip_write, so the driver can also be
 // tested on a computer against a model of a chip (gba-save-manager/test/).
 #ifndef FLASH_TEST
-#define IWRAM_CODE              __attribute__((section(".iwram")))
 
 IWRAM_CODE static inline uint8_t chip_read(uint32_t addr) {
     return SAVE_MEMORY[addr];
@@ -15,7 +15,6 @@ IWRAM_CODE static inline void chip_write(uint32_t addr, uint8_t value) {
     SAVE_MEMORY[addr] = value;
 }
 #else
-#define IWRAM_CODE
 uint8_t chip_read(uint32_t addr);
 void chip_write(uint32_t addr, uint8_t value);
 #endif
@@ -95,7 +94,7 @@ IWRAM_CODE static uint32_t select_bank(uint32_t offset, uint32_t *current_bank) 
     return offset % BANK_SIZE;
 }
 
-FLASH_FN IWRAM_CODE uint32_t flash_init(void) {
+IWRAM_CODE uint32_t flash_init(void) {
     // GBATEK: "Use 8 clk waitstates for initial detection"
     REG_WAITCNT = (REG_WAITCNT & ~WAITCNT_SRAM_MASK) | WAITCNT_SRAM_8;
 
@@ -131,7 +130,7 @@ uint16_t flash_id(void) {
     return chip_id;
 }
 
-FLASH_FN IWRAM_CODE void flash_read(uint32_t offset, uint8_t *dst, uint32_t len) {
+IWRAM_CODE void flash_read(uint32_t offset, uint8_t *dst, uint32_t len) {
     uint32_t bank = BANK_SIZE;
     for (uint32_t i = 0; i < len; ++i) {
         dst[i] = chip_read(select_bank(offset + i, &bank));
@@ -148,7 +147,7 @@ IWRAM_CODE static bool is_erased(uint32_t addr, uint32_t len) {
     return true;
 }
 
-FLASH_FN IWRAM_CODE bool flash_erase(void) {
+IWRAM_CODE bool flash_erase(void) {
     if (chip_size == 0 || chip_id == ID_ATMEL) {
         return false;
     }
@@ -173,7 +172,7 @@ FLASH_FN IWRAM_CODE bool flash_erase(void) {
     return ok;
 }
 
-FLASH_FN IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32_t len) {
+IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32_t len) {
     if (chip_size == 0 || chip_id == ID_ATMEL || offset + len > chip_size) {
         return false;
     }
@@ -199,7 +198,7 @@ FLASH_FN IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32
     return ok;
 }
 
-FLASH_FN IWRAM_CODE int32_t flash_verify(uint32_t offset, const uint8_t *src, uint32_t len) {
+IWRAM_CODE int32_t flash_verify(uint32_t offset, const uint8_t *src, uint32_t len) {
     uint32_t bank = BANK_SIZE;
     int32_t mismatch = -1;
     for (uint32_t i = 0; i < len; ++i) {

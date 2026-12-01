@@ -13,7 +13,7 @@ endif
 OUTPUT			:= $(shell pwd)/build
 
 # Build Targets
-all: gb-companion_mb gb-companion_ram gb-save-manager gba-save-manager
+all: gb-companion_mb gb-companion_ram gb-save-manager gba-companion_mb gba-save-manager
 
 clean:
 	rm -r $(OUTPUT)
@@ -24,7 +24,7 @@ clean:
 ifeq ($(shell which docker),)
 ###############################################################################
 
-.PHONY: all clean gb-companion gb-companion_mb gb-companion_ram gb-save-manager gba-save-manager
+.PHONY: all clean gb-companion gb-companion_mb gb-companion_ram gb-save-manager gba-companion_mb gba-save-manager
 
 gb-companion_ram:
 	@(cd gb-companion && make OUTPUT=${OUTPUT} PROJECTNAME=gb-companion_ram CODE_LOC=0xC000 STACK_PTR=0xDFF0)
@@ -37,6 +37,9 @@ gb-companion_mb:
 
 gb-save-manager:
 	@(cd gb-save-manager && make OUTPUT=${OUTPUT})
+
+gba-companion_mb:
+	@(cd gba-companion && make OUTPUT=${OUTPUT})
 
 gba-save-manager:
 	@(cd gba-save-manager && make OUTPUT=${OUTPUT})

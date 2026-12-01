@@ -1,4 +1,6 @@
 -xc
 --target=arm-none-eabi
 -mcpu=arm7tdmi
+-I
+../build/gba-save-manager
 -Wno-unknown-attributes

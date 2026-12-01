@@ -39,6 +39,23 @@ void ui_help(const char *text) {
     ui_line(UI_HELP_Y, text);
 }
 
+int ui_detail(const char *text) {
+    ui_clear_lines(UI_DETAIL_Y, 1);
+    return screen_draw_text(UI_MARGIN_X, UI_DETAIL_Y, text, COLOR_TEXT_DISABLED);
+}
+
+int ui_detail_text(int x, const char *text) {
+    return screen_draw_text(x, UI_DETAIL_Y, text, COLOR_TEXT_DISABLED);
+}
+
+int ui_detail_hex(int x, uint32_t value, int digits) {
+    return screen_draw_hex(x, UI_DETAIL_Y, value, digits, COLOR_TEXT_DISABLED);
+}
+
+int ui_detail_dec(int x, uint32_t value) {
+    return screen_draw_dec(x, UI_DETAIL_Y, value, COLOR_TEXT_DISABLED);
+}
+
 void ui_progress(int y, uint32_t done, uint32_t total) {
     uint32_t inner = SCREEN_WIDTH - 2 * UI_MARGIN_X - 2;
     uint32_t filled = total == 0 || done >= total ? inner : done * inner / total;

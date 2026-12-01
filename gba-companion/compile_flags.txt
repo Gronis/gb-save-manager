@@ -1,0 +1,8 @@
+-xc
+--target=arm-none-eabi
+-mcpu=arm7tdmi
+-I
+../gba-common
+-I
+../build/gba-companion_mb
+-Wno-unknown-attributes

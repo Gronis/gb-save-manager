@@ -1,15 +1,15 @@
-// Tests the leader protocol (src/gb_protocol.c) on a computer, against a model
+// Tests the leader protocol (src/leader_protocol.c) on a computer, against a model
 // of the worker side of gb-companion/src/transfer.c.
 //
-// The model replaces gb_link_exchange. Like the real link, each exchange is
+// The model replaces link_exchange. Like the real link, each exchange is
 // full duplex: the worker's byte is whatever it loaded before the leader's
 // byte arrives.
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gb_protocol.h"
-#include "gb_link.h"
+#include "leader_protocol.h"
+#include "link.h"
 
 #define SAVE_SIZE   0x20000
 
@@ -46,7 +46,7 @@ typedef struct {
 
 static worker_t worker;
 
-// Written separately from gb_protocol.c on purpose, from cartridges.c
+// Written separately from leader_protocol.c on purpose, from cartridges.c
 static uint16_t worker_packet_count(const uint8_t *header) {
     uint8_t mbc = header[2];
     uint8_t sram = header[4];
@@ -62,13 +62,13 @@ static uint16_t worker_packet_count(const uint8_t *header) {
 
 static void worker_reset(uint8_t mbc, uint8_t sram_size) {
     memset(&worker, 0, sizeof(worker));
-    worker.header[0] = GB_DEVICE_MODE_AGB;
+    worker.header[0] = LINK_DEVICE_MODE_AGB;
     worker.header[1] = 0;       // TRANSFER_MODE_NO_ACTION, worker never chooses
     worker.header[2] = mbc;
     worker.header[3] = 0x05;
     worker.header[4] = sram_size;
     worker.state = WORKER_WAIT;
-    worker.sb = GB_LINK_MAGIC_BYTE_SYNC;
+    worker.sb = LINK_MAGIC_BYTE_SYNC;
 }
 
 static void worker_load_next_data(uint8_t last_received) {
@@ -84,12 +84,12 @@ static void worker_load_next_data(uint8_t last_received) {
 static void worker_receive(uint8_t in) {
     switch (worker.state) {
     case WORKER_WAIT:
-        if (in == (uint8_t)~GB_LINK_MAGIC_BYTE_SYNC) {
+        if (in == (uint8_t)~LINK_MAGIC_BYTE_SYNC) {
             worker.state = WORKER_HEADER;
             worker.header_index = 0;
             worker.sb = worker.header[0];
         } else {
-            worker.sb = GB_LINK_MAGIC_BYTE_SYNC;
+            worker.sb = LINK_MAGIC_BYTE_SYNC;
         }
         break;
     case WORKER_HEADER:
@@ -100,7 +100,7 @@ static void worker_receive(uint8_t in) {
         }
         {
             uint8_t mode = worker.header[1] | worker.remote[1];
-            worker.receiving = (mode & GB_TRANSFER_MODE_RESTORE) != 0;
+            worker.receiving = (mode & LINK_TRANSFER_MODE_RESTORE) != 0;
             worker.max_packets = worker_packet_count(worker.header);
             worker.packet = 0;
             worker.offset = 0;
@@ -136,7 +136,7 @@ static void worker_receive(uint8_t in) {
             worker.checksum ^= in;
         }
         worker.offset++;
-        if (++worker.index == GB_PACKET_SIZE) {
+        if (++worker.index == LINK_PACKET_SIZE) {
             worker.state = WORKER_CHECKSUM;
             worker.sb = worker.checksum;
         } else {
@@ -172,7 +172,9 @@ static uint32_t exchange_count;
 static uint32_t corrupt_to_worker;  // Exchange number to corrupt, 0 = none
 static uint32_t corrupt_to_leader;
 
-uint8_t gb_link_exchange(uint8_t data) {
+uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
+    (void)bits;
+    (void)gap;
     exchange_count++;
     uint8_t out = worker.sb;
     if (exchange_count == corrupt_to_worker) data ^= 0x01;
@@ -210,24 +212,24 @@ static void reset_link(void) {
 
 // Runs a whole transfer like the leader UI does. Returns the first packet
 // error, and the packet it happened at in *failed_packet.
-static gb_packet_result_t run(uint8_t mode, uint16_t *count, uint16_t *failed_packet) {
+static leader_packet_t run(uint8_t mode, uint16_t *count, uint16_t *failed_packet) {
     *failed_packet = 0;
-    if (!gb_sync(10)) {
+    if (!leader_sync(10)) {
         *count = 0;
-        return GB_PACKET_ERROR_NUMBER;
+        return LEADER_PACKET_ERROR_NUMBER;
     }
-    gb_header_t leader = gb_leader_header(mode);
-    gb_header_t remote = gb_exchange_header(&leader);
-    *count = gb_packet_count(&remote);
+    link_header_t leader = leader_header(mode);
+    link_header_t remote = leader_exchange_header(&leader);
+    *count = leader_save_size(&remote) / LINK_PACKET_SIZE;
     for (uint16_t p = 0; p < *count; ++p) {
-        gb_packet_result_t result = gb_transfer_packet(
-            p, &leader_buffer[p * GB_PACKET_SIZE], mode == GB_TRANSFER_MODE_RESTORE);
-        if (result != GB_PACKET_OK) {
+        leader_packet_t result = leader_transfer_packet(
+            p, &leader_buffer[p * LINK_PACKET_SIZE], mode == LINK_TRANSFER_MODE_RESTORE);
+        if (result != LEADER_PACKET_OK) {
             *failed_packet = p;
             return result;
         }
     }
-    return GB_PACKET_OK;
+    return LEADER_PACKET_OK;
 }
 
 typedef struct {
@@ -256,15 +258,15 @@ static void test_transfers(void) {
     for (size_t c = 0; c < sizeof(cartridges) / sizeof(*cartridges); ++c) {
         const cartridge_t *cart = &cartridges[c];
         uint16_t count, failed;
-        uint32_t size = cart->packets * GB_PACKET_SIZE;
+        uint32_t size = cart->packets * LINK_PACKET_SIZE;
 
         printf("backup  %s\n", cart->name);
         worker_reset(cart->mbc, cart->sram_size);
         reset_link();
         fill_random(worker.sram, SAVE_SIZE, 1 + c);
         memset(leader_buffer, 0, SAVE_SIZE);
-        gb_packet_result_t result = run(GB_TRANSFER_MODE_BACKUP, &count, &failed);
-        CHECK(result == GB_PACKET_OK, "result %d at packet %u", result, failed);
+        leader_packet_t result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
+        CHECK(result == LEADER_PACKET_OK, "result %d at packet %u", result, failed);
         CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
         CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
         CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
@@ -274,8 +276,8 @@ static void test_transfers(void) {
         reset_link();
         fill_random(leader_buffer, SAVE_SIZE, 100 + c);
         memset(worker.sram, 0, SAVE_SIZE);
-        result = run(GB_TRANSFER_MODE_RESTORE, &count, &failed);
-        CHECK(result == GB_PACKET_OK, "result %d at packet %u", result, failed);
+        result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
+        CHECK(result == LEADER_PACKET_OK, "result %d at packet %u", result, failed);
         CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
         CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
         CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
@@ -285,11 +287,11 @@ static void test_transfers(void) {
 // Exchange numbers: 1 sync, 5 header, then 67 per packet (2 number,
 // 64 data, 1 checksum)
 #define FIRST_PACKET_EXCHANGE   7
-#define EXCHANGES_PER_PACKET    (2 + GB_PACKET_SIZE + 1)
+#define EXCHANGES_PER_PACKET    (2 + LINK_PACKET_SIZE + 1)
 
 static void test_errors(void) {
     uint16_t count, failed;
-    gb_packet_result_t result;
+    leader_packet_t result;
     uint32_t packet_3 = FIRST_PACKET_EXCHANGE + 3 * EXCHANGES_PER_PACKET;
 
     printf("backup  data corrupted on its way to leader\n");
@@ -297,8 +299,8 @@ static void test_errors(void) {
     reset_link();
     fill_random(worker.sram, SAVE_SIZE, 7);
     corrupt_to_leader = packet_3 + 2 + 10;
-    result = run(GB_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == GB_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
+    result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
+    CHECK(result == LEADER_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
     CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
 
     printf("restore data corrupted on its way to worker\n");
@@ -306,30 +308,30 @@ static void test_errors(void) {
     reset_link();
     fill_random(leader_buffer, SAVE_SIZE, 8);
     corrupt_to_worker = packet_3 + 2 + 10;
-    result = run(GB_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result == GB_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
+    result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
+    CHECK(result == LEADER_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
 
     printf("restore packet number corrupted on its way to worker\n");
     worker_reset(0x03, 2);
     reset_link();
     corrupt_to_worker = packet_3;
-    result = run(GB_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result != GB_PACKET_OK && failed <= 4, "result %d at packet %u", result, failed);
+    result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
+    CHECK(result != LEADER_PACKET_OK && failed <= 4, "result %d at packet %u", result, failed);
     CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
 
     printf("backup  packet number corrupted on its way to leader\n");
     worker_reset(0x03, 2);
     reset_link();
     corrupt_to_leader = packet_3 + 1;
-    result = run(GB_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == GB_PACKET_ERROR_NUMBER && failed == 3, "result %d at packet %u", result, failed);
+    result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
+    CHECK(result == LEADER_PACKET_ERROR_NUMBER && failed == 3, "result %d at packet %u", result, failed);
 
     printf("sync    worker not answering\n");
     worker_reset(0x03, 2);
     worker.state = WORKER_DONE;
     worker.sb = 0xFF;
     reset_link();
-    CHECK(!gb_sync(100), "sync succeeded");
+    CHECK(!leader_sync(100), "sync succeeded");
     CHECK(exchange_count == 100, "exchanges %u", exchange_count);
 }
 
