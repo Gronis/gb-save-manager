@@ -134,9 +134,34 @@ make
 ```
 
 ## Test in emulator
+Use mGBA to test without hardware
 
+### GBC version
 You can use a standard build of mGBA to test it by using its built-in support for multiplayer. However, it becomes quite tedious to click "New Multiplayer Window" -> "Open ROM" every time you want to test. The best way to test fast (every build) is to grab a certain version of mGBA (https://github.com/Gronis/mgba) that has added support for cli to specify multiple roms in a single command like and opens both of them in multiplayer mode. Once built, you can use it to test an actual save transfer inside the emulator. Here is what it would look like on MacOS which I use:
 
 ```bash
 make && ~/mgba/build/qt/mGBA.app/Contents/MacOS/mGBA build/gb-save-manager/gb-save-manager.fixed.gbc build/gb-companion/gb-companion.fixed.gbc
 ```
+
+### GBA version
+
+The GBA version (`gba-save-manager.gba` as the leader, sending `gba-companion` to the 2nd GBA by multiboot) can be tested the same way. The same mGBA fork also:
+- boots a GBA BIOS file given in place of a ROM without a cartridge: that GBA waits for a multiboot image
+- has `--multiboot`: the GBAs after the first wait for a multiboot image instead of starting their game, like holding START + SELECT while turning on a GBA
+- passes data both ways over the link cable in normal mode (in upstream mGBA, the GBA that drives the clock only receives `FF`)
+
+It needs two things set up once:
+
+1. **Nintendo's GBA BIOS**, use a real gba bios to be able to test multiboot (require for gba version). Pass it with `-b`: it is used by all GBAs. Both then show the GBA logo when they start.
+2. **The save type of `gba-save-manager.gba`**: 128kB FLASH. Set in gba config with:
+```bash
+printf '\n[override.4GSM]\nsavetype=FLASH1M\n' >> ~/.config/mgba/config.ini
+```
+
+To test with a gba cartridge:
+
+```bash
+make && ~/mgba/build/qt/mGBA.app/Contents/MacOS/mGBA --multiboot -b ~/mgba/gba_bios.bin build/gba-save-manager/gba-save-manager.gba /path/to/game.gba
+```
+
+In the leader, choose "GBA". This sends the multiboot image.
