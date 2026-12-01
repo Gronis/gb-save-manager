@@ -14,13 +14,14 @@
 #include "text.h"
 #include "timer.h"
 
-// Frames between looking for a 2nd GBA that waits for multiboot. This goes on
-// once the companion has a cartridge: the companion can see the cartridge and
-// answer just before the 2nd GBA reboots from inserting it. The probe words
-// (6200h) can not be mistaken for the AAh or 55h sync bytes of the
-// companions, whatever bit they are received from. It pauses while the
-// companion answers without cartridge: the BIOS can not be waiting then, and
-// gb-companion would read the probe words and show the link as lost.
+// Frames between looking for a 2nd GBA that waits for multiboot. Only while
+// the companion does not answer: the BIOS can not be waiting then. The probe
+// words are 32 bits, so a companion that counts 8-bit bytes ends up in the
+// middle of a byte. The probes after that are then received from the middle,
+// and AAAAh read from the middle is 55h: the sync byte, which would start a
+// transfer. gb-companion would also show the link as lost. A 2nd GBA that
+// reboots once its cartridge is in is still found: the companion stops
+// answering, and is lost after COMPANION_LOST_FRAMES.
 #define MULTIBOOT_PROBE_INTERVAL    5
 
 // Frames in a row the companion must answer before its cartridge counts as
@@ -243,7 +244,7 @@ static action_t wait_for_worker(const companion_t *companion) {
         }
         probe_timer = 0;
         bool bios_waiting = false;
-        if (!companion_answered || checks.cartridge) {
+        if (!companion_answered) {
             bios_waiting = multiboot_probe(&multiboot_reply);
         }
         draw_debug(multiboot_reply, reply, send_count);
