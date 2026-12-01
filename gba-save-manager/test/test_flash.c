@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "test.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Stand-in for the registers flash.c uses. The timer (TIMER_SAVE, the only one
@@ -119,18 +120,8 @@ void chip_write(uint32_t addr, uint8_t value) {
 // Tests
 ///////////////////////////////////////////////////////////////////////////////
 
-static int failures;
 static uint8_t data[0x20000];
 static uint8_t out[0x20000];
-
-#define CHECK(cond, ...) do {                                   \
-    if (!(cond)) {                                              \
-        printf("  FAIL %s:%d: ", __FILE__, __LINE__);           \
-        printf(__VA_ARGS__);                                    \
-        printf("\n");                                           \
-        failures++;                                             \
-    }                                                           \
-} while (0)
 
 // Random data where about one byte in 8 is FFh, which flash_write skips
 static void fill_data(uint32_t len, unsigned seed) {
@@ -181,7 +172,7 @@ static void test_chip(const char *name, uint16_t id, uint32_t size) {
 
 static void test_write_without_erase(void) {
     printf("write to memory that is not erased\n");
-    chip_reset(0x09C2, 0x20000, false, 4);
+    chip_reset(FLASH_ID_MACRONIX_128K, FLASH_SIZE_128K, false, 4);
     flash_init();
     memset(chip.mem, 0x00, sizeof(chip.mem));
     memset(data, 0x5A, 16);
@@ -198,24 +189,19 @@ static void test_not_flash(void) {
     CHECK(!flash_write(0, data, 16), "write succeeded");
 
     printf("Atmel (writes in pages, not supported)\n");
-    chip_reset(0x3D1F, 0x10000, false, 6);
+    chip_reset(FLASH_ID_ATMEL, FLASH_SIZE_64K, false, 6);
     CHECK(flash_init() == 0x10000, "size %u", flash_init());
     CHECK(!flash_erase(), "erase succeeded");
     CHECK(!flash_write(0, data, 16), "write succeeded");
 }
 
 int main(void) {
-    test_chip("Macronix 128kB", 0x09C2, 0x20000);
-    test_chip("Sanyo 128kB", 0x1362, 0x20000);
-    test_chip("Macronix 64kB", 0x1CC2, 0x10000);
-    test_chip("SST 64kB", 0xD4BF, 0x10000);
-    test_chip("Panasonic 64kB", 0x1B32, 0x10000);
+    test_chip("Macronix 128kB", FLASH_ID_MACRONIX_128K, FLASH_SIZE_128K);
+    test_chip("Sanyo 128kB", FLASH_ID_SANYO, FLASH_SIZE_128K);
+    test_chip("Macronix 64kB", FLASH_ID_MACRONIX_64K, FLASH_SIZE_64K);
+    test_chip("SST 64kB", FLASH_ID_SST, FLASH_SIZE_64K);
+    test_chip("Panasonic 64kB", FLASH_ID_PANASONIC, FLASH_SIZE_64K);
     test_write_without_erase();
     test_not_flash();
-    if (failures) {
-        printf("%d check(s) failed\n", failures);
-        return 1;
-    }
-    printf("All tests passed\n");
-    return 0;
+    return test_result();
 }

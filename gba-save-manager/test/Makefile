@@ -37,7 +37,7 @@ $(OUTPUT):
 	@mkdir -p $(OUTPUT)
 
 # The leader protocol against gb-companion's transfer code, as they are
-$(OUTPUT)/test_gb_protocol: test_gb_protocol.c gb/worker.h $(LEADER) $(GB_WORKER) | $(OUTPUT)
+$(OUTPUT)/test_gb_protocol: test_gb_protocol.c test.h gb/worker.h $(LEADER) $(GB_WORKER) | $(OUTPUT)
 	$(CC) $(CFLAGS) -pthread $(filter %.c %.o,$^) -o $@
 
 $(OUTPUT)/gb_%.o: $(GB_COMPANION)/%.c $(wildcard $(GB_COMPANION)/*.h) gb/types.h gb/hardware.h \
@@ -53,12 +53,12 @@ $(GB_COMPANION_BUILD)/text_a_bin.h:
 	@false
 
 # The leader protocol against gba-companion's worker side, as they are
-$(OUTPUT)/test_gba_protocol: test_gba_protocol.c $(LEADER) $(COMPANION)/worker_protocol.c \
+$(OUTPUT)/test_gba_protocol: test_gba_protocol.c test.h $(LEADER) $(COMPANION)/worker_protocol.c \
 							 $(COMPANION)/worker_protocol.h | $(OUTPUT)
 	$(CC) $(CFLAGS) -I$(COMPANION) -pthread $(filter %.c,$^) -o $@
 
 # flash.c is included by test_flash.c
-$(OUTPUT)/test_flash: test_flash.c $(GBA_COMMON)/flash.c $(GBA_COMMON)/flash.h \
+$(OUTPUT)/test_flash: test_flash.c test.h $(GBA_COMMON)/flash.c $(GBA_COMMON)/flash.h \
 					  $(GBA_COMMON)/iwram.h | $(OUTPUT)
 	$(CC) $(CFLAGS) test_flash.c -o $@
 

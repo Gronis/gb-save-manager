@@ -27,6 +27,7 @@
 #define REG_VCOUNT              (*(volatile uint16_t *)(REG_BASE + 0x06))
 
 #define MODE_3                  0x0003  // 240x160 bitmap, 15-bit colors
+#define CGB_MODE                0x0008  // Run GBC code: only the BIOS can set it
 #define BG2_ON                  0x0400
 
 #define SCREEN_WIDTH            240
@@ -122,5 +123,12 @@
 // What most games use: SRAM 8 cycles, ROM 3/1 cycles, EEPROM (WS2) 8 cycles
 // for the first access, and the prefetch buffer on
 #define WAITCNT_GAME            0x4317
+
+// Internal memory control, undocumented by Nintendo: the settings for GBC mode
+#define REG_MEMCNT              (*(volatile uint32_t *)(REG_BASE + 0x800))
+
+#define MEMCNT_CGB_BOOT_ROM_OFF 0x00000008
+#define MEMCNT_WRAM_256K        0x00000020
+#define MEMCNT_WRAM_WAIT(n)     ((uint32_t)(n) << 24)
 
 #endif // GBA_HARDWARE_H

@@ -1,29 +1,15 @@
 
 // GBA hardware docs: https://problemkaputt.de/gbatek.htm
 #include "hardware.h"
+#include "iwram.h"
 #include <stdint.h>
 
-#define ALWAYS_INLINE                   __attribute__((always_inline)) static inline
 #define PACKED                          __attribute__((packed))
 
 #define VRAM_SIZE_GBC_MODE              0x1000
 #define VRAM_CODE_SIZE                  0x4000
-#define VRAM_CODE_ADDR                  ((void*)                 0x06000000)
 #define IWRAM_8                         ((volatile uint32_t*)    0x03000000)
 #define EWRAM_8                         ((volatile uint16_t*)    0x02000000)
-
-#define DC_ENABLE_CGB_MODE              0x8
-#define DC_ENABLE_BG0                   0x100
-#define DC_ENABLE_BG1                   0x200
-#define DC_ENABLE_BG2                   0x400
-#define DC_ENABLE_BG3                   0x800
-#define rDISP_CNT                       ((void*)        0x4000000)
-
-#define IMC_DISABLE_CGB_BOOT_ROM        0x8
-#define IMC_ENABLE_256k_WRAM            0x20
-#define IMC_WRAM_WAIT(timing)           (((uint32_t)(timing)) << 24)
-
-#define rINTER_MEM_CNT                  (*((volatile uint32_t*)0x4000800))
 
 #define SWI_CPUSET_FILL                 0x1000000
 
@@ -162,7 +148,7 @@ ALWAYS_INLINE void prepare_hardware_registers(void)
 ALWAYS_INLINE void execute_in_VRAM(const void *function)
 {
     const void* _src = ((const void*)((uint32_t)function-1));
-    SWI_CpuSet(_src, VRAM_CODE_ADDR, VRAM_CODE_SIZE);
+    SWI_CpuSet(_src, (void *)VRAM, VRAM_CODE_SIZE);
     asm volatile(
         "add r1,#1\n"
         "bx r1"
@@ -200,10 +186,10 @@ void enter_gbc_mode(void)
     }
 
     // Requres modification from inside BIOS to write CGB bit
-    uint16_t disp_cnt = DC_ENABLE_BG2 | DC_ENABLE_CGB_MODE;
-    SWI_CpuSet(&disp_cnt, rDISP_CNT, 1);
+    uint16_t disp_cnt = BG2_ON | CGB_MODE;
+    SWI_CpuSet(&disp_cnt, (void *)&REG_DISPCNT, 1);
 
-    rINTER_MEM_CNT = IMC_WRAM_WAIT(13) | IMC_ENABLE_256k_WRAM | IMC_DISABLE_CGB_BOOT_ROM;
+    REG_MEMCNT = MEMCNT_WRAM_WAIT(13) | MEMCNT_WRAM_256K | MEMCNT_CGB_BOOT_ROM_OFF;
 
     // This will halt the arm cpu, and if everything worked,
     // boot into CGB mode with our code code running.

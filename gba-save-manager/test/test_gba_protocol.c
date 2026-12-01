@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "test.h"
 #include <time.h>
 #include "leader_protocol.h"
 #include "link.h"
@@ -206,17 +207,7 @@ static void *worker_main(void *arg) {
 // Tests
 ///////////////////////////////////////////////////////////////////////////////
 
-static int failures;
 static uint8_t leader_buffer[SAVE_MAX_SIZE];
-
-#define CHECK(cond, ...) do {                                   \
-    if (!(cond)) {                                              \
-        printf("  FAIL %s:%d: ", __FILE__, __LINE__);           \
-        printf(__VA_ARGS__);                                    \
-        printf("\n");                                           \
-        failures++;                                             \
-    }                                                           \
-} while (0)
 
 static void fill_random(uint8_t *data, uint32_t len, unsigned seed) {
     srand(seed);
@@ -400,10 +391,5 @@ int main(void) {
     test_slow_worker();
     test_eeprom_size_found_before_restore();
     test_errors();
-    if (failures) {
-        printf("%d check(s) failed\n", failures);
-        return 1;
-    }
-    printf("All tests passed\n");
-    return 0;
+    return test_result();
 }

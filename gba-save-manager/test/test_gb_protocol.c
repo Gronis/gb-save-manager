@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "test.h"
 #include <time.h>
 #include "leader_protocol.h"
 #include "link.h"
@@ -175,17 +176,7 @@ static void join_worker(void) {
 // Tests
 ///////////////////////////////////////////////////////////////////////////////
 
-static int failures;
 static uint8_t leader_buffer[SAVE_SIZE];
-
-#define CHECK(cond, ...) do {                                   \
-    if (!(cond)) {                                              \
-        printf("  FAIL %s:%d: ", __FILE__, __LINE__);           \
-        printf(__VA_ARGS__);                                    \
-        printf("\n");                                           \
-        failures++;                                             \
-    }                                                           \
-} while (0)
 
 typedef struct {
     link_packet_t result;
@@ -336,10 +327,5 @@ static void test_errors(void) {
 int main(void) {
     test_transfers();
     test_errors();
-    if (failures) {
-        printf("%d check(s) failed\n", failures);
-        return 1;
-    }
-    printf("All tests passed\n");
-    return 0;
+    return test_result();
 }

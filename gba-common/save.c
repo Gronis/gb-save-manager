@@ -41,8 +41,6 @@
 // EEPROM blocks read between calls of idle()
 #define EEPROM_CHUNK_BLOCKS     64
 
-#define ID_ATMEL                0x3D1F
-
 // An EEPROM detected as 512 bytes, which may be 8kB (see save_detect)
 static bool eeprom_size_unsure;
 
@@ -253,7 +251,7 @@ void save_read(uint8_t type, uint8_t *data, uint32_t size) {
 
 uint8_t save_write(uint8_t type, const uint8_t *data, uint32_t size) {
     if (is_flash(type)) {
-        if (flash_id() == ID_ATMEL) {
+        if (flash_id() == FLASH_ID_ATMEL) {
             return SAVE_ERROR_UNSUPPORTED;
         }
         if (!flash_erase() || !flash_write(0, data, size)) {

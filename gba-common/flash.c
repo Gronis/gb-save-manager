@@ -34,14 +34,6 @@ void chip_write(uint32_t addr, uint8_t value);
 #define BANK_SIZE               0x10000
 #define SECTOR_SIZE             0x1000
 
-// Chip IDs: device type in the high byte, maker in the low byte
-#define ID_SST                  0xD4BF  // 64kB
-#define ID_MACRONIX_64K         0x1CC2  // 64kB
-#define ID_PANASONIC            0x1B32  // 64kB
-#define ID_ATMEL                0x3D1F  // 64kB, 128 byte pages
-#define ID_SANYO                0x1362  // 128kB
-#define ID_MACRONIX_128K        0x09C2  // 128kB
-
 // GBATEK lists at most 10ms per byte and 2s per sector erase (Macronix). Both
 // get a margin on top.
 #define TIMEOUT_WRITE           TIMER_MS(20)
@@ -99,14 +91,14 @@ IWRAM_CODE uint32_t flash_init(void) {
     delay(DELAY_ID);
 
     switch (chip_id) {
-        case ID_SST:
-        case ID_MACRONIX_64K:
-        case ID_PANASONIC:
-        case ID_ATMEL:
+        case FLASH_ID_SST:
+        case FLASH_ID_MACRONIX_64K:
+        case FLASH_ID_PANASONIC:
+        case FLASH_ID_ATMEL:
             chip_size = FLASH_SIZE_64K;
             break;
-        case ID_SANYO:
-        case ID_MACRONIX_128K:
+        case FLASH_ID_SANYO:
+        case FLASH_ID_MACRONIX_128K:
             chip_size = FLASH_SIZE_128K;
             break;
         default:
@@ -142,7 +134,7 @@ IWRAM_CODE static bool is_erased(uint32_t addr, uint32_t len) {
 }
 
 IWRAM_CODE bool flash_erase(void) {
-    if (chip_size == 0 || chip_id == ID_ATMEL) {
+    if (chip_size == 0 || chip_id == FLASH_ID_ATMEL) {
         return false;
     }
     uint32_t bank = BANK_SIZE;
@@ -167,7 +159,7 @@ IWRAM_CODE bool flash_erase(void) {
 }
 
 IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32_t len) {
-    if (chip_size == 0 || chip_id == ID_ATMEL || offset + len > chip_size) {
+    if (chip_size == 0 || chip_id == FLASH_ID_ATMEL || offset + len > chip_size) {
         return false;
     }
     uint32_t bank = BANK_SIZE;
