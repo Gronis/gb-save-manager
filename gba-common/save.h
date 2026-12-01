@@ -23,7 +23,7 @@
 #define SAVE_OK                     0x00
 #define SAVE_ERROR_WRITE            0x01    // Chip did not take a write
 #define SAVE_ERROR_VERIFY           0x02    // Reads back differently
-#define SAVE_ERROR_UNSUPPORTED      0x03    // Can not write this chip (Atmel FLASH)
+#define SAVE_ERROR_UNSUPPORTED      0x03    // Not a save type it can write (SAVE_NONE)
 #define SAVE_RESULT_COUNT           0x04
 
 // Size in bytes of a save type, 0 for SAVE_NONE

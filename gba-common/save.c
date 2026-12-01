@@ -251,9 +251,6 @@ void save_read(uint8_t type, uint8_t *data, uint32_t size) {
 
 uint8_t save_write(uint8_t type, const uint8_t *data, uint32_t size) {
     if (is_flash(type)) {
-        if (flash_id() == FLASH_ID_ATMEL) {
-            return SAVE_ERROR_UNSUPPORTED;
-        }
         if (!flash_erase() || !flash_write(0, data, size)) {
             return SAVE_ERROR_WRITE;
         }

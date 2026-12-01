@@ -96,7 +96,7 @@ static const char *const save_errors[SAVE_RESULT_COUNT] = {
     [SAVE_OK]                   = "",
     [SAVE_ERROR_WRITE]          = "Save memory did not take the SAVE",
     [SAVE_ERROR_VERIFY]         = "SAVE reads back differently",
-    [SAVE_ERROR_UNSUPPORTED]    = "Atmel FLASH not supported",
+    [SAVE_ERROR_UNSUPPORTED]    = "Save type not supported",
 };
 
 // "MB" is the last reply to a multiboot probe (7202 = BIOS waiting for an
@@ -314,6 +314,20 @@ static bool confirm_restore(void) {
     return ui_wait_key(KEY_A | KEY_B) == KEY_A;
 }
 
+// Who made the FLASH chip, from its device type (see link_protocol.h), or
+// NULL for an unknown chip. Atmel chips are written differently from the rest.
+static const char *flash_maker(uint8_t device) {
+    switch (device) {
+        case FLASH_ID_SST >> 8:             return "SST";
+        case FLASH_ID_MACRONIX_64K >> 8:
+        case FLASH_ID_MACRONIX_128K >> 8:   return "Macronix";
+        case FLASH_ID_PANASONIC >> 8:       return "Panasonic";
+        case FLASH_ID_ATMEL >> 8:           return "Atmel";
+        case FLASH_ID_SANYO >> 8:           return "Sanyo";
+        default:                            return NULL;
+    }
+}
+
 // The size, and on the grey line what the companion sent about the cartridge
 static void draw_cartridge_info(const link_header_t *worker, uint32_t size) {
     ui_clear_lines(INFO_Y, 2);
@@ -324,7 +338,13 @@ static void draw_cartridge_info(const link_header_t *worker, uint32_t size) {
     if (leader_is_gba_cartridge(worker)) {
         uint8_t type = worker->sram_size < SAVE_TYPE_COUNT ? worker->sram_size : SAVE_NONE;
         x = ui_detail("Save type ");
-        ui_detail_text(x, save_type_names[type]);
+        x = ui_detail_text(x, save_type_names[type]);
+        if (type == SAVE_FLASH_64K || type == SAVE_FLASH_128K) {
+            const char *maker = flash_maker(worker->rom_size);
+            x = ui_detail_text(x, " (");
+            x = maker ? ui_detail_text(x, maker) : ui_detail_hex(x, worker->rom_size, 2);
+            ui_detail_text(x, ")");
+        }
     } else {
         x = ui_detail("Cartridge type ");
         x = ui_detail_hex(x, worker->mbc, 2);

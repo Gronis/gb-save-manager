@@ -50,6 +50,10 @@ static struct {
     bool erase_armed;
     bool write_next;
     bool bank_next;
+    int page_loaded;        // Atmel: bytes of the page loaded so far, -1 if none
+    uint32_t page;          // Atmel: address of the page being loaded
+    int page_writes;
+    int bad_page_loads;     // Atmel: bytes outside the page, or a page left unfinished
     int bank;
     int sector_erases;
     int bank_commands;
@@ -61,8 +65,13 @@ static void chip_reset(uint16_t id, uint32_t size, bool is_sram, unsigned seed) 
     chip.id = id;
     chip.size = size;
     chip.is_sram = is_sram;
+    chip.page_loaded = -1;
     srand(seed);
     for (uint32_t i = 0; i < sizeof(chip.mem); ++i) chip.mem[i] = rand() & 0xFF;
+}
+
+static bool is_atmel(void) {
+    return chip.id == FLASH_ID_ATMEL;
 }
 
 uint8_t chip_read(uint32_t addr) {
@@ -75,6 +84,20 @@ uint8_t chip_read(uint32_t addr) {
 void chip_write(uint32_t addr, uint8_t value) {
     if (addr >= BANK_SIZE_MODEL) { chip.bad_addresses++; return; }
     if (chip.is_sram) { chip.mem[addr] = value; return; }
+    if (chip.page_loaded >= 0) {
+        // Atmel: the page is erased, then holds the bytes loaded into it
+        if (chip.page_loaded == 0) {
+            chip.page = addr & ~0x7Fu;
+            memset(&chip.mem[chip.page], 0xFF, 0x80);
+        }
+        if ((addr & ~0x7Fu) != chip.page) chip.bad_page_loads++;
+        chip.mem[addr] = value;
+        if (++chip.page_loaded == 0x80) {
+            chip.page_loaded = -1;
+            chip.page_writes++;
+        }
+        return;
+    }
     if (chip.write_next) {
         // Programming can only clear bits, that is what erasing is for
         chip.mem[chip.bank * BANK_SIZE_MODEL + addr] &= value;
@@ -97,7 +120,7 @@ void chip_write(uint32_t addr, uint8_t value) {
         break;
     case 2:
         chip.step = 0;
-        if (chip.erase_armed && value == 0x30) {
+        if (chip.erase_armed && value == 0x30 && !is_atmel()) {
             uint32_t start = chip.bank * BANK_SIZE_MODEL + (addr & 0xF000);
             memset(&chip.mem[start], 0xFF, 0x1000);
             chip.sector_erases++;
@@ -108,7 +131,7 @@ void chip_write(uint32_t addr, uint8_t value) {
             case 0xF0: chip.id_mode = false; break;
             case 0x80: chip.erase_armed = true; break;
             case 0x10: if (chip.erase_armed) memset(chip.mem, 0xFF, chip.size); break;
-            case 0xA0: chip.write_next = true; break;
+            case 0xA0: if (is_atmel()) chip.page_loaded = 0; else chip.write_next = true; break;
             case 0xB0: chip.bank_next = true; break;
             }
         }
@@ -138,7 +161,9 @@ static void test_chip(const char *name, uint16_t id, uint32_t size) {
     CHECK(!chip.id_mode, "left in ID mode");
 
     CHECK(flash_erase(), "erase failed");
-    CHECK(chip.sector_erases == (int)(size / 0x1000), "sector erases %d", chip.sector_erases);
+    // Atmel chips have no sector erase: they erase all at once
+    int sectors = id == FLASH_ID_ATMEL ? 0 : (int)(size / 0x1000);
+    CHECK(chip.sector_erases == sectors, "sector erases %d", chip.sector_erases);
     bool all_erased = true;
     for (uint32_t i = 0; i < size; ++i) all_erased &= chip.mem[i] == 0xFF;
     CHECK(all_erased, "not all erased");
@@ -168,6 +193,7 @@ static void test_chip(const char *name, uint16_t id, uint32_t size) {
     CHECK(chip.bank == 0, "bank %d left selected", chip.bank);
     if (size <= 0x10000) CHECK(chip.bank_commands == 0, "bank commands on 64kB chip");
     CHECK(chip.bad_addresses == 0, "%d accesses outside 64kB window", chip.bad_addresses);
+    CHECK(chip.bad_page_loads == 0 && chip.page_loaded == -1, "Atmel page loads");
 }
 
 static void test_write_without_erase(void) {
@@ -187,12 +213,24 @@ static void test_not_flash(void) {
     CHECK(flash_init() == 0, "size %u", flash_init());
     CHECK(!flash_erase(), "erase succeeded");
     CHECK(!flash_write(0, data, 16), "write succeeded");
+}
 
-    printf("Atmel (writes in pages, not supported)\n");
-    chip_reset(FLASH_ID_ATMEL, FLASH_SIZE_64K, false, 6);
-    CHECK(flash_init() == 0x10000, "size %u", flash_init());
-    CHECK(!flash_erase(), "erase succeeded");
-    CHECK(!flash_write(0, data, 16), "write succeeded");
+// Writing a page erases all of it: the bytes around the written ones stay
+static void test_atmel_partial_pages(void) {
+    printf("Atmel: write part of pages\n");
+    chip_reset(FLASH_ID_ATMEL, FLASH_SIZE_64K, false, 7);
+    flash_init();
+    memcpy(out, chip.mem, FLASH_SIZE_64K);
+    fill_data(0x100, 8);
+    memcpy(&out[0x1040], data, 0x100);
+    CHECK(flash_write(0x1040, data, 0x100), "write failed");
+    CHECK(memcmp(chip.mem, out, FLASH_SIZE_64K) == 0, "bytes around the write changed");
+    CHECK(chip.page_writes == 3, "%d page writes, want 3", chip.page_writes);
+    CHECK(chip.bad_page_loads == 0 && chip.page_loaded == -1, "Atmel page loads");
+
+    // Pages that already hold the data are not written again
+    CHECK(flash_write(0x1040, data, 0x100), "write failed");
+    CHECK(chip.page_writes == 3, "%d page writes, want 3", chip.page_writes);
 }
 
 int main(void) {
@@ -201,6 +239,8 @@ int main(void) {
     test_chip("Macronix 64kB", FLASH_ID_MACRONIX_64K, FLASH_SIZE_64K);
     test_chip("SST 64kB", FLASH_ID_SST, FLASH_SIZE_64K);
     test_chip("Panasonic 64kB", FLASH_ID_PANASONIC, FLASH_SIZE_64K);
+    test_chip("Atmel 64kB", FLASH_ID_ATMEL, FLASH_SIZE_64K);
+    test_atmel_partial_pages();
     test_write_without_erase();
     test_not_flash();
     return test_result();

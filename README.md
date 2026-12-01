@@ -68,10 +68,20 @@ Gameboy Cartridges has different chips which works slightly differently. Most if
 ## Unsupported Cartridges:
 There are also a bunch of multi-rom cartridge and unofficial cartridges. These are most likely unsupported. This includes the official flash cartridge: Nintendo Power "GB Memory Cartridge".
 
-Also, these official games are currently unsupported because of their MBC mapper types:
+Also, these official games are currently unsupported because of their MBC mapper types (cartridges as listed in the [Game Boy hardware database](https://gbhwdb.gekkio.fi/cartridges/)):
 
-* **Net de Get: Mini-Game @ 100** (This game uses MBC6)
-* **Kirby Tilt 'n' Tumble** (This game uses MBC7)
+| Mapper | Games |
+|---|---|
+| MBC6 | **Net de Get: Mini-Game @ 100** (Japan) |
+| MBC7 | **Kirby Tilt 'n' Tumble** (USA), **Korokoro Kirby** (Japan), **Command Master** (Japan) |
+| HuC-1 | **Pokémon Card GB** (Japan), **Pocket Bomberman** (Japan), **Daikaijuu Monogatari: The Miracle of the Zone II** (Japan) |
+| HuC-3 | **Robot Ponkottsu Sun / Star Version** (Japan). Probably also **Robopon Sun Version** (USA) |
+| MMM01 | **Momotarou Collection 2** (Japan) |
+| TAMA5 | **Game de Hakken!! Tamagotchi: Osucchi to Mesucchi** (Japan) |
+
+The English **Pokémon Trading Card Game** uses MBC5, so only the Japanese **Pokémon Card GB** is affected.
+
+The clock of MBC3 cartridges (e.g. **Pokémon Gold, Silver and Crystal**) is not copied, only the save. After restoring a save onto another cartridge, the time in the game may be off.
 
 ## How to use it
 
@@ -165,3 +175,6 @@ make && ~/mgba/build/qt/mGBA.app/Contents/MacOS/mGBA --multiboot -b ~/mgba/gba_b
 ```
 
 In the leader, choose "GBA". This sends the multiboot image.
+
+## Test on hardware
+Which consoles and cartridges to test, and why: [TESTING.md](TESTING.md)

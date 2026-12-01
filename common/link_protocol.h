@@ -56,7 +56,9 @@ typedef struct {
 } link_header_t;
 
 // gba-companion sends this in mbc, and the save type (SAVE_* of
-// gba-common/save.h) in sram_size. No GB cartridge type has this value.
+// gba-common/save.h) in sram_size. No GB cartridge type has this value. For
+// FLASH it sends the chip's device type in rom_size: the high byte of its ID
+// (FLASH_ID_* of gba-common/flash.h), which tells the chips apart.
 #define LINK_MBC_GBA_CARTRIDGE          0xA0
 
 #define LINK_POLL_BYTE                  0x00

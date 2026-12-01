@@ -14,6 +14,7 @@
 #include "link.h"
 #include "link_transfer.h"
 #include "idle.h"
+#include "flash.h"
 #include "save.h"
 #include "messages.h"
 #include "worker_protocol.h"
@@ -72,7 +73,7 @@ static void run_transfer(void) {
         .device_mode = LINK_DEVICE_MODE_AGB,
         .transfer_mode = LINK_TRANSFER_MODE_NO_ACTION,
         .mbc = LINK_MBC_GBA_CARTRIDGE,
-        .rom_size = 0,
+        .rom_size = save_type == SAVE_FLASH_64K || save_type == SAVE_FLASH_128K ? flash_id() >> 8 : 0,
         .sram_size = save_type,
     };
     link_header_t leader;

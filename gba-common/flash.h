@@ -19,7 +19,7 @@
 #define FLASH_ID_SST            0xD4BF  // 64kB
 #define FLASH_ID_MACRONIX_64K   0x1CC2  // 64kB
 #define FLASH_ID_PANASONIC      0x1B32  // 64kB
-#define FLASH_ID_ATMEL          0x3D1F  // 64kB, 128 byte pages: flash_write does not support it
+#define FLASH_ID_ATMEL          0x3D1F  // 64kB, written in pages of 128 bytes
 #define FLASH_ID_SANYO          0x1362  // 128kB
 #define FLASH_ID_MACRONIX_128K  0x09C2  // 128kB
 
@@ -38,8 +38,8 @@ IWRAM_CODE void flash_read(uint32_t offset, uint8_t *dst, uint32_t len);
 IWRAM_CODE bool flash_erase(void);
 
 // Write len bytes from src at offset, into erased memory. Bytes that are FFh
-// are skipped since erased memory already holds FFh. Returns false on failure.
-// Not supported for Atmel chips (see FLASH_ID_ATMEL).
+// are skipped since erased memory already holds FFh (on Atmel chips: pages
+// that already hold the data). Returns false on failure.
 IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32_t len);
 
 // Compare len bytes at offset with src. Returns the offset of the first

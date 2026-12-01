@@ -26,18 +26,25 @@ void chip_write(uint32_t addr, uint8_t value);
 #define CMD_ID_ENTER            0x90
 #define CMD_ID_EXIT             0xF0
 #define CMD_ERASE               0x80
+#define CMD_ERASE_CHIP          0x10
 #define CMD_ERASE_SECTOR        0x30    // Written to the sector address
-#define CMD_WRITE               0xA0
+#define CMD_WRITE               0xA0    // Atmel: then the 128 bytes of a page
 #define CMD_SET_BANK            0xB0    // Then bank number written to 0000h
 #define CMD_TERMINATE           0xF0    // Written alone, ends a timed out command
 
 #define BANK_SIZE               0x10000
 #define SECTOR_SIZE             0x1000
 
+// Atmel chips have no sector erase and no byte write: they erase and write a
+// page of 128 bytes in one go, after one CMD_WRITE (GBATEK)
+#define ATMEL_PAGE_SIZE         0x80
+
 // GBATEK lists at most 10ms per byte and 2s per sector erase (Macronix). Both
 // get a margin on top.
 #define TIMEOUT_WRITE           TIMER_MS(20)
 #define TIMEOUT_ERASE           TIMER_MS(3000)
+// GBATEK lists 40ms for an Atmel page write
+#define TIMEOUT_PAGE            TIMER_MS(80)
 #define DELAY_ID                TIMER_MS(20)
 
 // GBATEK: Nintendo's library retries a failed erase or write up to 3 times
@@ -133,9 +140,24 @@ IWRAM_CODE static bool is_erased(uint32_t addr, uint32_t len) {
     return true;
 }
 
+// Atmel chips have no sector erase, but erase the whole chip like the others
+IWRAM_CODE static bool erase_chip(void) {
+    for (int retry = 0; retry < RETRIES; ++retry) {
+        command(CMD_ERASE);
+        command(CMD_ERASE_CHIP);
+        if (wait_for(0, 0xFF, TIMEOUT_ERASE) && is_erased(0, chip_size)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 IWRAM_CODE bool flash_erase(void) {
-    if (chip_size == 0 || chip_id == FLASH_ID_ATMEL) {
+    if (chip_size == 0) {
         return false;
+    }
+    if (chip_id == FLASH_ID_ATMEL) {
+        return erase_chip();
     }
     uint32_t bank = BANK_SIZE;
     bool ok = true;
@@ -158,9 +180,51 @@ IWRAM_CODE bool flash_erase(void) {
     return ok;
 }
 
+// Whether the page at addr holds data
+IWRAM_CODE static bool page_holds(uint32_t addr, const uint8_t *data) {
+    for (uint32_t i = 0; i < ATMEL_PAGE_SIZE; ++i) {
+        if (chip_read(addr + i) != data[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Atmel: writing a page erases all of it, so its bytes outside offset..len
+// are written again with what they hold. The chip starts writing once the
+// bytes stop coming, so nothing may come between them: interrupts are off
+// (see boot.S). Pages that already hold the data are skipped, like FFh bytes
+// on the other chips. Atmel chips are 64kB, so there are no banks.
+IWRAM_CODE static bool write_pages(uint32_t offset, const uint8_t *src, uint32_t len) {
+    uint32_t end = offset + len;
+    for (uint32_t page = offset & ~(ATMEL_PAGE_SIZE - 1); page < end; page += ATMEL_PAGE_SIZE) {
+        uint8_t data[ATMEL_PAGE_SIZE];
+        for (uint32_t i = 0; i < ATMEL_PAGE_SIZE; ++i) {
+            uint32_t addr = page + i;
+            data[i] = addr >= offset && addr < end ? src[addr - offset] : chip_read(addr);
+        }
+        bool ok = page_holds(page, data);
+        for (int retry = 0; retry < RETRIES && !ok; ++retry) {
+            command(CMD_WRITE);
+            for (uint32_t i = 0; i < ATMEL_PAGE_SIZE; ++i) {
+                chip_write(page + i, data[i]);
+            }
+            uint32_t last = ATMEL_PAGE_SIZE - 1;
+            ok = wait_for(page + last, data[last], TIMEOUT_PAGE) && page_holds(page, data);
+        }
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
 IWRAM_CODE bool flash_write(uint32_t offset, const uint8_t *src, uint32_t len) {
-    if (chip_size == 0 || chip_id == FLASH_ID_ATMEL || offset + len > chip_size) {
+    if (chip_size == 0 || offset + len > chip_size) {
         return false;
+    }
+    if (chip_id == FLASH_ID_ATMEL) {
+        return write_pages(offset, src, len);
     }
     uint32_t bank = BANK_SIZE;
     bool ok = true;
