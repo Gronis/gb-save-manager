@@ -57,6 +57,13 @@ const message_t message_insert_gbc_link_cable[] = {
     { 0, 0, NULL },
 };
 
+// Not in gb-companion, which sees the cartridge right away. Finding the save
+// type of a GBA cartridge can take seconds (see save_detect).
+const message_t message_checking_cartridge[] = {
+    { pos(2, 5), "Checking Cartridge..." },
+    { 0, 0, NULL },
+};
+
 const message_t message_waiting_for_leader[] = {
     { pos(2, 5), "Waiting for Leader" },
     { 0, 0, NULL },
@@ -69,6 +76,13 @@ const message_t message_restoring_save[] = {
 
 const message_t message_backing_up_save[] = {
     { pos(2, 4), " Backing up SAVE" },
+    { 0, 0, NULL },
+};
+
+// Not in gb-companion, which writes the save while it receives it. In place of
+// the progress bar, until the done or error mark.
+const message_t message_writing_save[] = {
+    { pos(1, 6), " Writing to Cartridge..." },
     { 0, 0, NULL },
 };
 

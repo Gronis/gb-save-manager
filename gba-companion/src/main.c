@@ -22,11 +22,6 @@
 // its save type, as inserting it takes a moment
 #define CARTRIDGE_STABLE_FRAMES     30
 
-// Frames without a sync byte from the leader before the link counts as lost.
-// The leader probes every frame, but not while it sends gb-companion or shows
-// another screen.
-#define LINK_LOST_FRAMES            60
-
 // The whole save is kept here: read completely before sending it, and
 // received completely before writing it. Reading and writing the cartridge
 // can then never delay the link.
@@ -34,7 +29,10 @@ static uint8_t save_buffer[SAVE_MAX_SIZE] __attribute__((section(".ewram_bss"), 
 
 static bool has_cartridge;
 static uint8_t save_type;
-static int frames_since_sync = LINK_LOST_FRAMES;
+// Whether the last byte from the leader was a sync byte. Like gb-companion's
+// link cable state, it only changes when a byte comes: the leader sends none
+// while it shows another screen (e.g. asks before a restore).
+static bool linked;
 // Draw the messages again
 static bool state_changed = true;
 
@@ -50,9 +48,7 @@ static void serve_link(void) {
         return;
     }
     uint8_t received = link_received();
-    if (received == LINK_MAGIC_BYTE_SYNC || received == (uint8_t)~LINK_MAGIC_BYTE_SYNC) {
-        frames_since_sync = 0;
-    }
+    linked = received == LINK_MAGIC_BYTE_SYNC || received == (uint8_t)~LINK_MAGIC_BYTE_SYNC;
     if (worker_is_sync(received, has_cartridge)) {
         run_transfer();
     }
@@ -122,6 +118,9 @@ static void run_transfer(void) {
         render_packets_done(packets);
     }
     if (restore && ok) {
+        // Takes up to ~10s (8kB EEPROM)
+        clear_message_below_first_row();
+        render_message(message_writing_save);
         uint8_t written = save_write(save_type, save_buffer, size);
         worker_answer_poll(LINK_DONE | written);
         ok = written == SAVE_OK;
@@ -151,9 +150,6 @@ int main(void) {
 
     while (true) {
         screen_wait_vblank();
-        if (frames_since_sync < LINK_LOST_FRAMES) {
-            frames_since_sync++;
-        }
 
         // A cartridge counts once it was in for a while and its save type is
         // known. Removing it counts right away.
@@ -170,10 +166,12 @@ int main(void) {
         }
         if (id != 0 && !has_cartridge &&
             (booted_with_cartridge || ++stable_frames >= CARTRIDGE_STABLE_FRAMES)) {
+            clear_message();
+            render_message(message_checking_cartridge);
+            state_changed = true;
             save_type = save_detect();
             if (save_cartridge_id() == id) {
                 has_cartridge = true;
-                state_changed = true;
                 render_message(message_cartridge_state_ok);
             }
         }
@@ -184,9 +182,8 @@ int main(void) {
             idle_set(serve_link);
         }
 
-        bool new_link_state = frames_since_sync < LINK_LOST_FRAMES;
-        if (link_state != new_link_state) {
-            link_state = new_link_state;
+        if (link_state != linked) {
+            link_state = linked;
             state_changed = true;
             render_message(link_state ? message_link_cable_state_ok : message_link_cable_state_error);
         }

@@ -22,9 +22,11 @@ extern const message_t message_link_cable_state_ok[];
 extern const message_t message_link_cable_state_error[];
 extern const message_t message_insert_gba_cartridge[];
 extern const message_t message_insert_gbc_link_cable[];
+extern const message_t message_checking_cartridge[];
 extern const message_t message_waiting_for_leader[];
 extern const message_t message_restoring_save[];
 extern const message_t message_backing_up_save[];
+extern const message_t message_writing_save[];
 extern const message_t message_transfer_done[];
 extern const message_t message_transfer_error[];
 

@@ -50,8 +50,9 @@ uint8_t save_flash_type(void);
 uint32_t save_cartridge_id(void);
 
 // Find the save type of the cartridge by searching its ROM for the ID string
-// of Nintendo's save library, like flash carts and emulators do. Takes up to
-// a few seconds, calling idle() every few milliseconds. Returns SAVE_NONE if
+// of Nintendo's save library, like flash carts and emulators do. Searches up
+// to the end of the ROM: takes up to a few seconds for the largest ROMs,
+// calling idle() every few milliseconds. Returns SAVE_NONE if
 // the cartridge was removed while searching.
 uint8_t save_detect(void);
 

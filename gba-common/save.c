@@ -30,6 +30,11 @@
 #define ID_FLASH512_REST        0x32313548  // "H512"
 #define ID_FLASH_REST           0x5F48      // "H_" (low half)
 
+// Smallest ROM size checked for the end of the ROM, and halfwords checked.
+// A smaller ROM is searched up to 1MB.
+#define ROM_MIN_SIZE            0x100000
+#define ROM_END_HALFWORDS       0x1000
+
 // Words searched between calls of idle(): 64kB, a few ms
 #define SEARCH_CHUNK_WORDS      0x4000
 
@@ -148,10 +153,29 @@ static uint8_t detect_eeprom_size(void) {
     return SAVE_EEPROM_512;
 }
 
+// Where the ROM ends. Reads past it give the address / 2 in each halfword
+// (see save_cartridge_id). ROMs are a power of 2 in size, so at the end the
+// halfwords count up from 0: the address / 2 is a multiple of 10000h there.
+// Like ROM dumpers find the size. Searching stops there, as most ROMs are
+// much smaller than the 32MB a cartridge can have.
+static uint32_t rom_size(void) {
+    for (uint32_t size = ROM_MIN_SIZE; size < ROM_MAX_SIZE; size <<= 1) {
+        const volatile uint16_t *half = (const volatile uint16_t *)(ROM + size);
+        int i = 0;
+        while (i < ROM_END_HALFWORDS && half[i] == i) {
+            ++i;
+        }
+        if (i == ROM_END_HALFWORDS) {
+            return size;
+        }
+    }
+    return ROM_MAX_SIZE;
+}
+
 uint8_t save_detect(void) {
     uint32_t id = save_cartridge_id();
     const volatile uint32_t *word = (const volatile uint32_t *)ROM;
-    const volatile uint32_t *end = (const volatile uint32_t *)(ROM + ROM_MAX_SIZE) - 2;
+    const volatile uint32_t *end = (const volatile uint32_t *)(ROM + rom_size()) - 2;
     uint8_t type = SAVE_NONE;
     while (word < end && type == SAVE_NONE) {
         idle();
