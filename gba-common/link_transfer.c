@@ -1,5 +1,5 @@
 #include <stddef.h>
-#include "link_protocol.h"
+#include "link_transfer.h"
 #include "link.h"
 
 // Like send_byte and recv_byte of gb-companion, with use_internal_clock for

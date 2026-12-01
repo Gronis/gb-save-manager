@@ -8,8 +8,8 @@
 #include <string.h>
 
 ///////////////////////////////////////////////////////////////////////////////
-// Stand-in for the registers flash.c uses. The timer advances one tick every
-// time it is read, so timeouts end.
+// Stand-in for the registers flash.c uses. The timer (TIMER_SAVE, the only one
+// flash.c uses) advances one tick every time it is read, so timeouts end.
 ///////////////////////////////////////////////////////////////////////////////
 
 static uint16_t waitcnt;
@@ -25,8 +25,8 @@ static uint16_t *timer_counter_read(void) {
 #define REG_WAITCNT                 waitcnt
 #define WAITCNT_SRAM_MASK           0x0003
 #define WAITCNT_SRAM_8              0x0003
-#define REG_TM1CNT_L                (*timer_counter_read())
-#define REG_TM1CNT_H                timer_control
+#define REG_TMCNT_L(timer)          (*((void)(timer), timer_counter_read()))
+#define REG_TMCNT_H(timer)          (*((void)(timer), &timer_control))
 #define TIMER_START                 0x0080
 #define TIMER_PRESCALER_1024        0x0003
 

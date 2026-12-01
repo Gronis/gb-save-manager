@@ -34,12 +34,8 @@ void screen_init(void);
 #define SCREEN_ZOOMED_HEIGHT    (SCREEN_HEIGHT / 2)
 void screen_init_zoomed(void);
 
-// Function called over and over while waiting for a vertical blank. NULL for
-// none.
-void screen_set_idle(void (*idle)(void));
-
-// Wait until the start of the next vertical blank, and copy changed rows
-// (as many as there is time for)
+// Wait until the start of the next vertical blank, calling idle() meanwhile,
+// and copy changed rows (as many as there is time for)
 void screen_wait_vblank(void);
 
 // Wait until all changed rows are visible. Takes up to 3 frames.

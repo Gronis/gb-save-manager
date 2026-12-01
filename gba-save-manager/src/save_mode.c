@@ -9,6 +9,10 @@
 #include "input.h"
 #include "multiboot.h"
 #include "leader_protocol.h"
+#include "link_transfer.h"
+#include "idle.h"
+#include "text.h"
+#include "timer.h"
 
 // Frames between looking for a 2nd GBA that waits for multiboot. This goes on
 // once the companion has a cartridge: the companion can see the cartridge and
@@ -312,14 +316,10 @@ static bool confirm_restore(void) {
 // The size, and on the grey line what the companion sent about the cartridge
 static void draw_cartridge_info(const link_header_t *worker, uint32_t size) {
     ui_clear_lines(INFO_Y, 2);
+    char size_text[TEXT_SIZE_LENGTH];
+    text_size(size_text, size);
     int x = screen_draw_text(UI_MARGIN_X, INFO_Y, "SAVE size: ", COLOR_TEXT);
-    if (size >= 1024) {
-        x = screen_draw_dec(x, INFO_Y, size / 1024, COLOR_TEXT);
-        screen_draw_text(x, INFO_Y, " kB", COLOR_TEXT);
-    } else {
-        x = screen_draw_dec(x, INFO_Y, size, COLOR_TEXT);
-        screen_draw_text(x, INFO_Y, " bytes", COLOR_TEXT);
-    }
+    screen_draw_text(x, INFO_Y, size_text, COLOR_TEXT);
     if (leader_is_gba_cartridge(worker)) {
         uint8_t type = worker->sram_size < SAVE_TYPE_COUNT ? worker->sram_size : SAVE_NONE;
         x = ui_detail("Save type ");
@@ -346,7 +346,7 @@ static void draw_save_error(uint8_t result) {
 static void draw_gap(void) {
     ui_clear_lines(UI_HELP_Y, 1);
     int x = screen_draw_text(UI_MARGIN_X, UI_HELP_Y, "L/R speed: ", COLOR_TEXT_DISABLED);
-    x = screen_draw_dec(x, UI_HELP_Y, leader_gap() * LINK_TICK_US, COLOR_TEXT_DISABLED);
+    x = screen_draw_dec(x, UI_HELP_Y, leader_gap() * TIMER_TICK_US, COLOR_TEXT_DISABLED);
     screen_draw_text(x, UI_HELP_Y, "us per byte", COLOR_TEXT_DISABLED);
 }
 
@@ -366,9 +366,9 @@ static void handle_gap_keys(void) {
 // Only gba-companion polls: it reads and writes the whole save at once
 static bool poll(uint8_t tag, uint32_t attempts, uint8_t *value) {
     leader_set_gap(LEADER_GAP_DEFAULT);
-    link_set_idle(screen_present_if_vblank);
+    idle_set(screen_present_if_vblank);
     bool answered = leader_poll(tag, attempts, value);
-    link_set_idle(NULL);
+    idle_set(NULL);
     return answered;
 }
 
@@ -415,7 +415,7 @@ static void run_transfer(action_t action) {
     ui_progress(PROGRESS_Y, 0, packets);
     // Show progress while waiting between bytes, without ever waiting for the
     // screen: the companion is waiting for us
-    link_set_idle(screen_present_if_vblank);
+    idle_set(screen_present_if_vblank);
     link_transfer_t transfer = { .is_leader = true, .receiving = !restore };
     for (uint16_t packet = 0; packet < packets; ++packet) {
         transfer.gap = leader_gap();
@@ -425,14 +425,14 @@ static void run_transfer(action_t action) {
             int x = ui_detail(result == LINK_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
             x = ui_detail_text(x, " differs at packet ");
             ui_detail_dec(x, packet);
-            link_set_idle(NULL);
+            idle_set(NULL);
             fail("Transfer failed");
             return;
         }
         ui_progress(PROGRESS_Y, packet + 1, packets);
         handle_gap_keys();
     }
-    link_set_idle(NULL);
+    idle_set(NULL);
     ui_help("");
 
     uint8_t result = SAVE_OK;

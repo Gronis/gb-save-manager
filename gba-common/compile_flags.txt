@@ -4,3 +4,5 @@
 -I
 ../build/gba-save-manager
 -Wno-unknown-attributes
+-I
+../common

@@ -4,6 +4,8 @@
 -I
 gb-common
 -I
+common
+-I
 build/gb-companion
 -I
 build/gb-companion_mb
@@ -11,3 +13,8 @@ build/gb-companion_mb
 build/gb-companion_ram
 -DVRAM_VERSION
 -DCODE_LOC=0
+-DLEADER_TITLE=""
+-D__SDCC
+-I
+gb-companion/src
+-Wno-gnu-null-pointer-arithmetic

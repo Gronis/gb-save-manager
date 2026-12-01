@@ -51,9 +51,9 @@ uint32_t save_cartridge_id(void);
 
 // Find the save type of the cartridge by searching its ROM for the ID string
 // of Nintendo's save library, like flash carts and emulators do. Takes up to
-// a few seconds; idle (if not NULL) is called every few milliseconds. Returns
-// SAVE_NONE if the cartridge was removed while searching.
-uint8_t save_detect(void (*idle)(void));
+// a few seconds, calling idle() every few milliseconds. Returns SAVE_NONE if
+// the cartridge was removed while searching.
+uint8_t save_detect(void);
 
 // Before a restore: an EEPROM detected as 512 bytes may be an 8kB EEPROM
 // whose data looks the same everywhere (e.g. empty). Finds out by writing a

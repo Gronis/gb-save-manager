@@ -4,5 +4,7 @@
 -I
 ../gba-common
 -I
+../common
+-I
 ../build/gba-companion_mb
 -Wno-unknown-attributes

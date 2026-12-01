@@ -4,6 +4,7 @@
 #include "flash.h"
 #include "eeprom.h"
 #include "iwram.h"
+#include "idle.h"
 
 // Cartridge header (GBATEK: GBA Cartridge Header)
 #define HEADER_LOGO_START       0x04
@@ -29,10 +30,10 @@
 #define ID_FLASH512_REST        0x32313548  // "H512"
 #define ID_FLASH_REST           0x5F48      // "H_" (low half)
 
-// Words searched between calls of idle: 64kB, a few ms
+// Words searched between calls of idle(): 64kB, a few ms
 #define SEARCH_CHUNK_WORDS      0x4000
 
-// EEPROM blocks read between calls of idle
+// EEPROM blocks read between calls of idle()
 #define EEPROM_CHUNK_BLOCKS     64
 
 #define ID_ATMEL                0x3D1F
@@ -129,12 +130,12 @@ static bool same_block(const uint8_t *a, const uint8_t *b) {
 // gba-link-cable-dumper: a 512 byte EEPROM gives the same 8 bytes for every
 // block then. An 8kB EEPROM with the same data in every block (e.g. empty)
 // looks the same, which save_check_before_restore finds out.
-static uint8_t detect_eeprom_size(void (*idle)(void)) {
+static uint8_t detect_eeprom_size(void) {
     uint8_t first[EEPROM_BLOCK_SIZE];
     uint8_t block[EEPROM_BLOCK_SIZE];
     eeprom_read_block(0, first, EEPROM_BITS_8K);
     for (uint16_t i = 1; i < 0x2000 / EEPROM_BLOCK_SIZE; ++i) {
-        if (i % EEPROM_CHUNK_BLOCKS == 0 && idle != NULL) {
+        if (i % EEPROM_CHUNK_BLOCKS == 0) {
             idle();
         }
         eeprom_read_block(i, block, EEPROM_BITS_8K);
@@ -147,15 +148,13 @@ static uint8_t detect_eeprom_size(void (*idle)(void)) {
     return SAVE_EEPROM_512;
 }
 
-uint8_t save_detect(void (*idle)(void)) {
+uint8_t save_detect(void) {
     uint32_t id = save_cartridge_id();
     const volatile uint32_t *word = (const volatile uint32_t *)ROM;
     const volatile uint32_t *end = (const volatile uint32_t *)(ROM + ROM_MAX_SIZE) - 2;
     uint8_t type = SAVE_NONE;
     while (word < end && type == SAVE_NONE) {
-        if (idle != NULL) {
-            idle();
-        }
+        idle();
         if (save_cartridge_id() != id) {
             return SAVE_NONE;
         }
@@ -172,7 +171,7 @@ uint8_t save_detect(void (*idle)(void)) {
         word = found + 1;
     }
     if (type == SAVE_EEPROM_8K) {
-        type = detect_eeprom_size(idle);
+        type = detect_eeprom_size();
     } else if (is_flash(type)) {
         // The chip knows better. An unknown chip of 64kB can still be read.
         uint8_t chip = save_flash_type();

@@ -1,189 +1,136 @@
-// Tests the leader protocol (src/leader_protocol.c) on a computer, against a model
-// of the worker side of gb-companion/src/transfer.c.
+// Tests the leader protocol (src/leader_protocol.c and
+// gba-common/link_transfer.c) against gb-companion's transfer code
+// (gb-companion/src/transfer.c and cartridges.c), both as they are, on a
+// computer.
 //
-// The model replaces link_exchange. Like the real link, each exchange is
-// full duplex: the worker's byte is whatever it loaded before the leader's
-// byte arrives.
+// gb-companion runs in a thread of its own, as the worker (gb/worker.c). Its
+// memory is gb_memory (gb/types.h), and the link cable a model of the GB's
+// serial port: the GB loads a byte into rSB and waits for the clock by
+// reading rSC; the leader's link_exchange swaps its byte with the loaded one.
+// When the GB has not loaded a byte in time, the leader gets FFh and the GB
+// never sees the byte, like on hardware.
+//
+// The model has no MBC: every bank shows the same 8kB at A000h-BFFFh.
 
+#include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "leader_protocol.h"
 #include "link.h"
+#include "link_transfer.h"
+#include "gb/worker.h"
 
-#define SAVE_SIZE   0x20000
+#define SAVE_SIZE           0x20000
 
-///////////////////////////////////////////////////////////////////////////////
-// Worker model, following gb-companion/src/transfer.c with is_leader = false
-///////////////////////////////////////////////////////////////////////////////
+// GB addresses
+#define CARTRIDGE_MBC       0x0147
+#define CARTRIDGE_SRAM_SIZE 0x0149
+#define SRAM                0xA000
+#define SRAM_BANK_SIZE      0x2000
+#define SERIAL_DATA         0xFF01
+#define SERIAL_CONTROL      0xFF02
+#define SERIAL_START        0x80
 
-typedef enum {
-    WORKER_WAIT,        // wait_for_other_device: sends AAh until it gets 55h
-    WORKER_HEADER,      // send_recv_header
-    WORKER_PACKET_LO,   // ram_fn_perform_transfer: packet number
-    WORKER_PACKET_HI,
-    WORKER_DATA,
-    WORKER_CHECKSUM,
-    WORKER_DONE,
-    WORKER_ERROR,       // *rTransferError set, transfer loop left
-} worker_state_t;
+#define NOT_LOADED          0xFF
 
-typedef struct {
-    uint8_t header[5];          // Own: device, transfer mode, mbc, rom, sram
-    uint8_t remote[5];
-    uint8_t sram[SAVE_SIZE];    // Cartridge save, linear
-    worker_state_t state;
-    uint8_t sb;                 // Serial data register: sent on next exchange
-    int header_index;
-    uint16_t packet;
-    uint16_t max_packets;
-    uint16_t received_packet;
-    int index;
-    uint8_t checksum;
-    int receiving;
-    uint32_t offset;
-} worker_t;
+// How long the leader waits for the GB to load a byte before the exchange
+// counts as missed. Also how long the GB waits for the leader's clock before
+// its own timeout runs, which is a count of reads of rSC.
+#define LOAD_WAIT_MS        50
 
-static worker_t worker;
-
-// Written separately from leader_protocol.c on purpose, from cartridges.c
-static uint16_t worker_packet_count(const uint8_t *header) {
-    uint8_t mbc = header[2];
-    uint8_t sram = header[4];
-    static const uint8_t table[] = { 1, 3, 5, 4 };
-    if ((mbc >= 0x01 && mbc <= 0x03) || (mbc >= 0x0F && mbc <= 0x13) ||
-        (mbc >= 0x19 && mbc <= 0x1E)) {
-        return sram >= 2 && sram <= 5 ? 64 << table[sram - 2] : 0;
-    }
-    if (mbc >= 0x05 && mbc <= 0x06) return 1 << 3;
-    if (mbc == 0xFC) return 1 << 11;
-    return 0;
-}
-
-static void worker_reset(uint8_t mbc, uint8_t sram_size) {
-    memset(&worker, 0, sizeof(worker));
-    worker.header[0] = LINK_DEVICE_MODE_AGB;
-    worker.header[1] = 0;       // TRANSFER_MODE_NO_ACTION, worker never chooses
-    worker.header[2] = mbc;
-    worker.header[3] = 0x05;
-    worker.header[4] = sram_size;
-    worker.state = WORKER_WAIT;
-    worker.sb = LINK_MAGIC_BYTE_SYNC;
-}
-
-static void worker_load_next_data(uint8_t last_received) {
-    if (worker.receiving) {
-        // send_last_byte: the serial register still holds the received byte
-        worker.sb = last_received;
-    } else {
-        worker.sb = worker.sram[worker.offset];
-        worker.checksum ^= worker.sb;
-    }
-}
-
-static void worker_receive(uint8_t in) {
-    switch (worker.state) {
-    case WORKER_WAIT:
-        if (in == (uint8_t)~LINK_MAGIC_BYTE_SYNC) {
-            worker.state = WORKER_HEADER;
-            worker.header_index = 0;
-            worker.sb = worker.header[0];
-        } else {
-            worker.sb = LINK_MAGIC_BYTE_SYNC;
-        }
-        break;
-    case WORKER_HEADER:
-        worker.remote[worker.header_index++] = in;
-        if (worker.header_index < 5) {
-            worker.sb = worker.header[worker.header_index];
-            break;
-        }
-        {
-            uint8_t mode = worker.header[1] | worker.remote[1];
-            worker.receiving = (mode & LINK_TRANSFER_MODE_RESTORE) != 0;
-            worker.max_packets = worker_packet_count(worker.header);
-            worker.packet = 0;
-            worker.offset = 0;
-            if (worker.max_packets == 0) {
-                worker.state = WORKER_DONE;
-                worker.sb = 0xFF;
-            } else {
-                worker.state = WORKER_PACKET_LO;
-                worker.sb = 0;
-            }
-        }
-        break;
-    case WORKER_PACKET_LO:
-        worker.received_packet = in;
-        worker.sb = worker.packet >> 8;
-        worker.state = WORKER_PACKET_HI;
-        break;
-    case WORKER_PACKET_HI:
-        worker.received_packet |= in << 8;
-        if (worker.receiving && worker.received_packet != worker.packet) {
-            worker.state = WORKER_ERROR;
-            worker.sb = 0xFF;
-            break;
-        }
-        worker.state = WORKER_DATA;
-        worker.index = 0;
-        worker.checksum = 0;
-        worker_load_next_data(in);
-        break;
-    case WORKER_DATA:
-        if (worker.receiving) {
-            worker.sram[worker.offset] = in;
-            worker.checksum ^= in;
-        }
-        worker.offset++;
-        if (++worker.index == LINK_PACKET_SIZE) {
-            worker.state = WORKER_CHECKSUM;
-            worker.sb = worker.checksum;
-        } else {
-            worker_load_next_data(in);
-        }
-        break;
-    case WORKER_CHECKSUM:
-        if (!worker.receiving && in != worker.checksum) {
-            worker.state = WORKER_ERROR;
-            worker.sb = 0xFF;
-            break;
-        }
-        if (++worker.packet == worker.max_packets) {
-            worker.state = WORKER_DONE;
-            worker.sb = 0xFF;
-        } else {
-            worker.state = WORKER_PACKET_LO;
-            worker.sb = worker.packet & 0xFF;
-        }
-        break;
-    case WORKER_DONE:
-    case WORKER_ERROR:
-        worker.sb = 0xFF;
-        break;
-    }
-}
+uint8_t gb_memory[0x10000];
 
 ///////////////////////////////////////////////////////////////////////////////
-// Fake link, with optional corruption of one byte
+// Link model. Only the GB's thread touches gb_memory, in gb_serial_control.
 ///////////////////////////////////////////////////////////////////////////////
 
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+static bool pending;            // The leader's byte waits for the GB
+static bool taken;              // The GB swapped it with its own
+static uint8_t leader_byte;
+static uint8_t worker_byte;
+static bool load_waited;        // The GB waited for the byte it loaded
+static struct timespec load_deadline;
+// Exchanges are counted from the first packet
 static uint32_t exchange_count;
-static uint32_t corrupt_to_worker;  // Exchange number to corrupt, 0 = none
-static uint32_t corrupt_to_leader;
+static uint32_t corrupt_to_worker;  // Exchange whose byte to the GB flips a bit, 0 = none
+static uint32_t corrupt_to_leader;  // Exchange whose byte to the leader flips a bit, 0 = none
+
+static void deadline(struct timespec *ts, int ms) {
+    clock_gettime(CLOCK_REALTIME, ts);
+    ts->tv_sec += ms / 1000;
+    ts->tv_nsec += (long)(ms % 1000) * 1000000;
+    if (ts->tv_nsec >= 1000000000) {
+        ts->tv_sec++;
+        ts->tv_nsec -= 1000000000;
+    }
+}
+
+static void reset_link(void) {
+    pthread_mutex_lock(&mutex);
+    pending = false;
+    taken = false;
+    load_waited = false;
+    exchange_count = 0;
+    corrupt_to_worker = 0;
+    corrupt_to_leader = 0;
+    pthread_mutex_unlock(&mutex);
+}
+
+volatile uint8_t *gb_serial_control(void) {
+    uint8_t *control = &gb_memory[SERIAL_CONTROL];
+    pthread_mutex_lock(&mutex);
+    if (!(*control & SERIAL_START)) {
+        load_waited = false;
+    } else {
+        // A byte is loaded: wait for the leader, once per byte
+        if (!load_waited) {
+            load_waited = true;
+            deadline(&load_deadline, LOAD_WAIT_MS);
+            while (!pending &&
+                   pthread_cond_timedwait(&changed, &mutex, &load_deadline) != ETIMEDOUT);
+        }
+        if (pending) {
+            worker_byte = gb_memory[SERIAL_DATA];
+            gb_memory[SERIAL_DATA] = leader_byte;
+            *control &= ~SERIAL_START;
+            pending = false;
+            taken = true;
+            pthread_cond_broadcast(&changed);
+        }
+    }
+    pthread_mutex_unlock(&mutex);
+    return control;
+}
 
 uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
     (void)bits;
     (void)gap;
+    struct timespec ts;
+    deadline(&ts, LOAD_WAIT_MS);
+    pthread_mutex_lock(&mutex);
     exchange_count++;
-    uint8_t out = worker.sb;
-    if (exchange_count == corrupt_to_worker) data ^= 0x01;
-    worker_receive(data);
-    if (exchange_count == corrupt_to_leader) out ^= 0x01;
-    return out;
+    leader_byte = exchange_count == corrupt_to_worker ? data ^ 0x01 : data;
+    pending = true;
+    taken = false;
+    pthread_cond_broadcast(&changed);
+    while (!taken && pthread_cond_timedwait(&changed, &mutex, &ts) != ETIMEDOUT);
+    uint8_t reply = NOT_LOADED;
+    if (taken) {
+        reply = exchange_count == corrupt_to_leader ? worker_byte ^ 0x01 : worker_byte;
+    } else {
+        pending = false;
+    }
+    pthread_mutex_unlock(&mutex);
+    return reply;
 }
 
-// The worker side of link_transfer_packet, not used: the worker is the model
+// The worker side of link_transfer_packet, not used: the worker is
+// gb-companion
 void link_send(uint8_t byte) {
     (void)byte;
     abort();
@@ -192,6 +139,36 @@ void link_send(uint8_t byte) {
 bool link_receive(uint8_t *byte) {
     (void)byte;
     abort();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Worker
+///////////////////////////////////////////////////////////////////////////////
+
+static pthread_t worker_thread;
+static bool worker_ok;
+
+static void *worker_main(void *arg) {
+    (void)arg;
+    worker_ok = gb_worker_transfer();
+    return NULL;
+}
+
+// A cartridge with its 8kB of SRAM filled from seed
+static void start_worker(uint8_t mbc, uint8_t sram_size, unsigned seed) {
+    memset(gb_memory, 0, sizeof(gb_memory));
+    gb_memory[CARTRIDGE_MBC] = mbc;
+    gb_memory[CARTRIDGE_SRAM_SIZE] = sram_size;
+    srand(seed);
+    for (int i = 0; i < SRAM_BANK_SIZE; ++i) {
+        gb_memory[SRAM + i] = rand() & 0xFF;
+    }
+    reset_link();
+    pthread_create(&worker_thread, NULL, worker_main, NULL);
+}
+
+static void join_worker(void) {
+    pthread_join(worker_thread, NULL);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -210,58 +187,71 @@ static uint8_t leader_buffer[SAVE_SIZE];
     }                                                           \
 } while (0)
 
-static void fill_random(uint8_t *data, uint32_t len, unsigned seed) {
-    srand(seed);
-    for (uint32_t i = 0; i < len; ++i) data[i] = rand() & 0xFF;
-}
+typedef struct {
+    link_packet_t result;
+    uint32_t size;
+    int failed_packet;          // -1 if none
+} leader_result_t;
 
-static void reset_link(void) {
-    exchange_count = 0;
-    corrupt_to_worker = 0;
-    corrupt_to_leader = 0;
-}
-
-// Runs a whole transfer like the leader UI does. Returns the first packet
-// error, and the packet it happened at in *failed_packet.
-static link_packet_t run(uint8_t mode, uint16_t *count, uint16_t *failed_packet) {
-    *failed_packet = 0;
-    if (!leader_sync(10)) {
-        *count = 0;
-        return LINK_PACKET_ERROR_NUMBER;
+// Like run_transfer in src/save_mode.c
+static leader_result_t leader_transfer(bool restore) {
+    leader_result_t r = { LINK_PACKET_OK, 0, -1 };
+    if (!leader_sync(100)) {
+        r.result = LINK_PACKET_ERROR_TIMEOUT;
+        return r;
     }
-    link_header_t leader = leader_header(mode);
-    link_header_t remote = leader_exchange_header(&leader);
-    *count = leader_save_size(&remote) / LINK_PACKET_SIZE;
-    link_transfer_t transfer = { .is_leader = true, .gap = leader_gap(),
-                                 .receiving = mode == LINK_TRANSFER_MODE_BACKUP };
-    for (uint16_t p = 0; p < *count; ++p) {
-        link_packet_t result = link_transfer_packet(&transfer, p, &leader_buffer[p * LINK_PACKET_SIZE]);
-        if (result != LINK_PACKET_OK) {
-            *failed_packet = p;
-            return result;
+    link_header_t own = leader_header(restore ? LINK_TRANSFER_MODE_RESTORE : LINK_TRANSFER_MODE_BACKUP);
+    link_header_t worker = leader_exchange_header(&own);
+    r.size = leader_save_size(&worker);
+    pthread_mutex_lock(&mutex);
+    exchange_count = 0;
+    pthread_mutex_unlock(&mutex);
+    link_transfer_t transfer = { .is_leader = true, .gap = leader_gap(), .receiving = !restore };
+    for (uint32_t i = 0; i < r.size / LINK_PACKET_SIZE; ++i) {
+        r.result = link_transfer_packet(&transfer, i, &leader_buffer[i * LINK_PACKET_SIZE]);
+        if (r.result != LINK_PACKET_OK) {
+            r.failed_packet = i;
+            break;
         }
     }
-    return LINK_PACKET_OK;
+    return r;
+}
+
+// Without an MBC, a backup is the 8kB of SRAM over and over, and a restore
+// leaves the last 8kB in it
+static bool backup_matches(uint32_t size) {
+    for (uint32_t i = 0; i < size; ++i) {
+        if (leader_buffer[i] != gb_memory[SRAM + i % SRAM_BANK_SIZE]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool restore_matches(uint32_t size) {
+    uint32_t bank = size > SRAM_BANK_SIZE ? size - SRAM_BANK_SIZE : 0;
+    uint32_t length = size < SRAM_BANK_SIZE ? size : SRAM_BANK_SIZE;
+    return memcmp(&gb_memory[SRAM], &leader_buffer[bank], length) == 0;
 }
 
 typedef struct {
     const char *name;
     uint8_t mbc;
     uint8_t sram_size;
-    uint16_t packets;
+    uint32_t size;
 } cartridge_t;
 
 static const cartridge_t cartridges[] = {
-    { "MBC1 8kB",           0x03, 2, 128 },
+    { "MBC1 8kB",           0x03, 2, 0x2000 },
     { "MBC1 no SRAM",       0x01, 0, 0 },
     { "MBC1 2kB",           0x03, 1, 0 },
-    { "MBC2 512B",          0x06, 0, 8 },
-    { "MBC3 32kB",          0x13, 3, 512 },
-    { "MBC3+RTC 32kB",      0x10, 3, 512 },
-    { "MBC5 128kB",         0x1B, 4, 2048 },
-    { "MBC5 64kB",          0x1B, 5, 1024 },
-    { "MBC5 rumble 32kB",   0x1E, 3, 512 },
-    { "GB Camera 128kB",    0xFC, 4, 2048 },
+    { "MBC2 512B",          0x06, 0, 0x200 },
+    { "MBC3 32kB",          0x13, 3, 0x8000 },
+    { "MBC3+RTC 32kB",      0x10, 3, 0x8000 },
+    { "MBC5 128kB",         0x1B, 4, 0x20000 },
+    { "MBC5 64kB",          0x1B, 5, 0x10000 },
+    { "MBC5 rumble 32kB",   0x1E, 3, 0x8000 },
+    { "GB Camera 128kB",    0xFC, 4, 0x20000 },
     { "ROM only",           0x00, 0, 0 },
     { "MBC6 (unsupported)", 0x20, 4, 0 },
 };
@@ -269,82 +259,78 @@ static const cartridge_t cartridges[] = {
 static void test_transfers(void) {
     for (size_t c = 0; c < sizeof(cartridges) / sizeof(*cartridges); ++c) {
         const cartridge_t *cart = &cartridges[c];
-        uint16_t count, failed;
-        uint32_t size = cart->packets * LINK_PACKET_SIZE;
 
         printf("backup  %s\n", cart->name);
-        worker_reset(cart->mbc, cart->sram_size);
-        reset_link();
-        fill_random(worker.sram, SAVE_SIZE, 1 + c);
+        start_worker(cart->mbc, cart->sram_size, 1 + c);
         memset(leader_buffer, 0, SAVE_SIZE);
-        link_packet_t result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-        CHECK(result == LINK_PACKET_OK, "result %d at packet %u", result, failed);
-        CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
-        CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
-        CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
+        leader_result_t r = leader_transfer(false);
+        join_worker();
+        CHECK(r.result == LINK_PACKET_OK, "result %d at packet %d", r.result, r.failed_packet);
+        CHECK(r.size == cart->size, "size %u, want %u", r.size, cart->size);
+        CHECK(backup_matches(r.size), "data differs");
+        CHECK(worker_ok, "worker failed");
 
         printf("restore %s\n", cart->name);
-        worker_reset(cart->mbc, cart->sram_size);
-        reset_link();
-        fill_random(leader_buffer, SAVE_SIZE, 100 + c);
-        memset(worker.sram, 0, SAVE_SIZE);
-        result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-        CHECK(result == LINK_PACKET_OK, "result %d at packet %u", result, failed);
-        CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
-        CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
-        CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
+        start_worker(cart->mbc, cart->sram_size, 100 + c);
+        srand(200 + c);
+        for (int i = 0; i < SAVE_SIZE; ++i) {
+            leader_buffer[i] = rand() & 0xFF;
+        }
+        r = leader_transfer(true);
+        join_worker();
+        CHECK(r.result == LINK_PACKET_OK, "result %d at packet %d", r.result, r.failed_packet);
+        CHECK(r.size == cart->size, "size %u, want %u", r.size, cart->size);
+        CHECK(restore_matches(r.size), "data differs");
+        CHECK(worker_ok, "worker failed");
     }
 }
 
-// Exchange numbers: 1 sync, 5 header, then 67 per packet (2 number,
-// 64 data, 1 checksum)
-#define FIRST_PACKET_EXCHANGE   7
 #define EXCHANGES_PER_PACKET    (2 + LINK_PACKET_SIZE + 1)
+// Third data byte of packet 3
+#define PACKET_3                (3 * EXCHANGES_PER_PACKET + 1)
+#define PACKET_3_DATA           (PACKET_3 + 2 + 2)
 
 static void test_errors(void) {
-    uint16_t count, failed;
-    link_packet_t result;
-    uint32_t packet_3 = FIRST_PACKET_EXCHANGE + 3 * EXCHANGES_PER_PACKET;
-
     printf("backup  data corrupted on its way to leader\n");
-    worker_reset(0x03, 2);
-    reset_link();
-    fill_random(worker.sram, SAVE_SIZE, 7);
-    corrupt_to_leader = packet_3 + 2 + 10;
-    result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == LINK_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
-    CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
+    start_worker(0x03, 2, 7);
+    corrupt_to_leader = PACKET_3_DATA;
+    leader_result_t r = leader_transfer(false);
+    join_worker();
+    CHECK(r.result == LINK_PACKET_ERROR_CHECKSUM && r.failed_packet == 3,
+          "result %d at packet %d", r.result, r.failed_packet);
+    CHECK(!worker_ok, "worker did not fail");
 
     printf("restore data corrupted on its way to worker\n");
-    worker_reset(0x03, 2);
-    reset_link();
-    fill_random(leader_buffer, SAVE_SIZE, 8);
-    corrupt_to_worker = packet_3 + 2 + 10;
-    result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result == LINK_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
+    start_worker(0x03, 2, 8);
+    corrupt_to_worker = PACKET_3_DATA;
+    r = leader_transfer(true);
+    join_worker();
+    CHECK(r.result == LINK_PACKET_ERROR_CHECKSUM && r.failed_packet == 3,
+          "result %d at packet %d", r.result, r.failed_packet);
+    CHECK(!worker_ok, "worker did not fail");
 
     printf("restore packet number corrupted on its way to worker\n");
-    worker_reset(0x03, 2);
-    reset_link();
-    corrupt_to_worker = packet_3;
-    result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result != LINK_PACKET_OK && failed <= 4, "result %d at packet %u", result, failed);
-    CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
+    start_worker(0x03, 2, 9);
+    corrupt_to_worker = PACKET_3;
+    r = leader_transfer(true);
+    join_worker();
+    CHECK(r.result != LINK_PACKET_OK && r.failed_packet == 3,
+          "result %d at packet %d", r.result, r.failed_packet);
+    CHECK(!worker_ok, "worker did not fail");
 
     printf("backup  packet number corrupted on its way to leader\n");
-    worker_reset(0x03, 2);
-    reset_link();
-    corrupt_to_leader = packet_3 + 1;
-    result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == LINK_PACKET_ERROR_NUMBER && failed == 3, "result %d at packet %u", result, failed);
+    start_worker(0x03, 2, 10);
+    corrupt_to_leader = PACKET_3 + 1;
+    r = leader_transfer(false);
+    join_worker();
+    CHECK(r.result == LINK_PACKET_ERROR_NUMBER && r.failed_packet == 3,
+          "result %d at packet %d", r.result, r.failed_packet);
+    CHECK(!worker_ok, "worker did not fail");
 
     printf("sync    worker not answering\n");
-    worker_reset(0x03, 2);
-    worker.state = WORKER_DONE;
-    worker.sb = 0xFF;
     reset_link();
-    CHECK(!leader_sync(100), "sync succeeded");
-    CHECK(exchange_count == 100, "exchanges %u", exchange_count);
+    CHECK(!leader_sync(3), "sync succeeded");
+    CHECK(exchange_count == 3, "exchanges %u", exchange_count);
 }
 
 int main(void) {

@@ -9,10 +9,11 @@
 #include "cartridges.h"
 #include "input.h"
 
-#define CARTRIDGE_TITLE ((char*)(0x0134))
-const char LEADER_CARTRIDGE_TITLE[] = "GBSAVEMANA";
+#define CARTRIDGE_TITLE ((char*)(_ROM + 0x0134))
+// The title of gb-save-manager, in which this runs as the leader
+const char LEADER_CARTRIDGE_TITLE[] = LEADER_TITLE;
 
-#define CARTRIDGE_LOGO ((uint8_t*)(0x0104))
+#define CARTRIDGE_LOGO (_ROM + 0x0104)
 const uint8_t CORPORATE_LOGO[] = {
     0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73
 };
@@ -55,16 +56,16 @@ void copy_ram_functions_to_ram(void) {}
 bool send_detect_link_cable_packet(bool use_internal_clock, bool has_cartridge) {
     uint8_t serial_data = *rSB;
     bool connected = false;
-    if ((serial_data == LINK_CABLE_MAGIC_BYTE_SYNC) ||
-        (serial_data == (uint8_t)~LINK_CABLE_MAGIC_BYTE_SYNC) ){
+    if ((serial_data == LINK_MAGIC_BYTE_SYNC) ||
+        (serial_data == (uint8_t)~LINK_MAGIC_BYTE_SYNC) ){
         connected = true;
     }
     if (use_internal_clock) {
-        *rSB = LINK_CABLE_MAGIC_BYTE_SYNC;
+        *rSB = LINK_MAGIC_BYTE_SYNC;
     } else if (!has_cartridge) {
-        *rSB = LINK_CABLE_MAGIC_BYTE_NO_CARTRIDGE;
+        *rSB = LINK_MAGIC_BYTE_NO_CARTRIDGE;
     }
-    *rSC = LINK_CABLE_ENABLE | use_internal_clock;
+    *rSC = SCF_START | use_internal_clock;
     return connected;
 }
 
@@ -120,7 +121,7 @@ int main(void) {
 
             // Only look again once the last byte was exchanged. Until then the
             // answer written without cartridge is still in rSB.
-            if (!(*rSC & LINK_CABLE_ENABLE)) {
+            if (!(*rSC & SCF_START)) {
                 new_link_cable_state = send_detect_link_cable_packet(is_leader, cartridge_state);
             }
             // // It seems like if gb-companion_gbc.h is uneven, then addresses are misaligned.
@@ -181,27 +182,27 @@ int main(void) {
                 }
 
 #ifdef VRAM_VERSION // The VRAM version should only be used on GBA hardware
-                *rDevice_mode = DEVICE_MODE_AGB;
+                *rDevice_mode = LINK_DEVICE_MODE_AGB;
 #else
-                *rDevice_mode = IS_DEVICE_CGB? DEVICE_MODE_CGB : DEVICE_MODE_GB;
+                *rDevice_mode = IS_DEVICE_CGB? LINK_DEVICE_MODE_CGB : LINK_DEVICE_MODE_GB;
 #endif
                 *rRole = is_leader? ROLE_LEADER : ROLE_WORKER;
-                *rTransfer_mode = TRANSFER_MODE_NO_ACTION;
-                *rTransfer_mode_remote = TRANSFER_MODE_NO_ACTION;
+                *rTransfer_mode = LINK_TRANSFER_MODE_NO_ACTION;
+                *rTransfer_mode_remote = LINK_TRANSFER_MODE_NO_ACTION;
 
                 if (is_leader){
                     if(is_button_pressed(button_state, BTN_START)){
-                        *rTransfer_mode = TRANSFER_MODE_RESTORE_SAVE;
+                        *rTransfer_mode = LINK_TRANSFER_MODE_RESTORE;
                     } else {
-                        *rTransfer_mode = TRANSFER_MODE_BACKUP_SAVE;
+                        *rTransfer_mode = LINK_TRANSFER_MODE_BACKUP;
                     }
                 }
 
                 run_in_parallel_to_screen(ram_fn_transfer_header);
 
                 uint8_t transfer_mode = (*rTransfer_mode | *rTransfer_mode_remote);
-                bool backup_save  = (0 != (transfer_mode & TRANSFER_MODE_BACKUP_SAVE));
-                bool restore_save = (0 != (transfer_mode & TRANSFER_MODE_RESTORE_SAVE));
+                bool backup_save  = (0 != (transfer_mode & LINK_TRANSFER_MODE_BACKUP));
+                bool restore_save = (0 != (transfer_mode & LINK_TRANSFER_MODE_RESTORE));
 
                 clear_message();
                 if(backup_save){

@@ -12,7 +12,8 @@
 #include "hardware.h"
 #include "screen.h"
 #include "link.h"
-#include "link_protocol.h"
+#include "link_transfer.h"
+#include "idle.h"
 #include "save.h"
 #include "messages.h"
 #include "worker_protocol.h"
@@ -40,9 +41,10 @@ static bool state_changed = true;
 static void run_transfer(void);
 
 // Answer the leader while idle, like gb-companion's main loop with
-// send_detect_link_cable_packet and wait_for_other_device. Runs over and over,
-// and starts the transfer right away when the leader asks for it: the leader
-// sends the header ~1ms later.
+// send_detect_link_cable_packet and wait_for_other_device. The idle function
+// (idle.h), so it runs over and over while waiting for the screen or searching
+// the cartridge. Starts the transfer right away when the leader asks for it:
+// the leader sends the header ~1ms later.
 static void serve_link(void) {
     if (!link_done()) {
         return;
@@ -168,7 +170,7 @@ int main(void) {
         }
         if (id != 0 && !has_cartridge &&
             (booted_with_cartridge || ++stable_frames >= CARTRIDGE_STABLE_FRAMES)) {
-            save_type = save_detect(answering ? serve_link : NULL);
+            save_type = save_detect();
             if (save_cartridge_id() == id) {
                 has_cartridge = true;
                 state_changed = true;
@@ -179,7 +181,7 @@ int main(void) {
         if (!answering) {
             answering = true;
             link_send(worker_idle_answer(has_cartridge));
-            screen_set_idle(serve_link);
+            idle_set(serve_link);
         }
 
         bool new_link_state = frames_since_sync < LINK_LOST_FRAMES;

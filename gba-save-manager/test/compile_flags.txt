@@ -5,4 +5,6 @@
 -I
 ../../gba-common
 -I
+../../common
+-I
 ../../gba-companion/src

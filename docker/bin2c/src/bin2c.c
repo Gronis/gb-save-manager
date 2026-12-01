@@ -1,14 +1,21 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 
 int main(int argc, char **argv) {
+	int strip = argc > 1 && !strcmp(argv[1], "-s");
+	if (strip) {
+		argc--;
+		argv++;
+	}
 	if (argc != 3) {
 		fputs(
 			"Transform a binary file into a c compatible header\n"
 			"Usage:\n"
-			"        bin2c <file> <identifier>\n\n"
+			"        bin2c [-s] <file> <identifier>\n\n"
 			""
+			"-s           - strip trailing FFh bytes (padding)\n"
 			"<file>       - binary file to include. Use \"-\" for stdin\n"
 			"<identifier> - name of identifier in header used to access data. \n"
 			"               will also add <identifier>_length for accessing\n"
@@ -45,7 +52,9 @@ int main(int argc, char **argv) {
 		fclose(f);
 		size--;
 
-		for (; size != -1 && (bytes[size] == 0xFF); --size);
+		if (strip) {
+			for (; size != -1 && (bytes[size] == 0xFF); --size);
+		}
 		size++;
 
 		char* var_name = argv[2];

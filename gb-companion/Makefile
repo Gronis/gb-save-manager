@@ -31,15 +31,6 @@
 
 
 ###############################################################################
-#	Tools
-###############################################################################
-CC				:=	sdcc
-AS				:=	sdasgb
-LD				:=	sdldgb
-BN				:=	makebin
-FX				:=	rgbfix
-
-###############################################################################
 #	Static Addresses
 ###############################################################################
 VRAM0			:=	0x8000
@@ -61,7 +52,6 @@ ROM_MAX_SIZE	:=	6144
 
 ###############################################################################
 #	Cartridge Header data
-#	https://gbdev.io/pandocs/The_Cartridge_Header.html#0147--cartridge-type
 ###############################################################################
 TITLE			:=	GBSMCOMPANI
 # MBC				:=  0xFC	# GB Camera
@@ -75,19 +65,25 @@ RAM_SIZE		:=	0		# 0kB For MBC2
 # RAM_SIZE		:=	4		# 128kB
 
 ###############################################################################
+#	Files used to build
+###############################################################################
+BITMAPS			:=	$(wildcard assets/*.png)
+BITMAPS			:=	$(foreach file,$(BITMAPS), $(OUTPUT)/$(PROJECTNAME)/$(notdir $(file)))
+COMMON_SOURCES	:=	gb_cartridge.c
+GEN_HEADERS		:=	$(BITMAPS:.png=_bin.h)
+
+include ../gb-common/gb.mk
+
+# main.rel is linked last, so it ends the image (see the end of main.c)
+OBJS			:=	$(filter-out %/main.rel, $(OBJS))
+
+###############################################################################
 #	Options/flags for tools
 ###############################################################################
-CFLAGS			:=	--verbose --std-c99 -msm83								\
-					--opt-code-size --peep-asm								\
-					-Isrc -I../gb-common									\
-					-I$(OUTPUT)/$(PROJECTNAME)								\
-					--peep-return -Wa-l -Wl-m								\
-					-DCODE_LOC=$(CODE_LOC)									\
+CFLAGS			+=	-DCODE_LOC=$(CODE_LOC)									\
 					-DCODE=$(CODE_LOC)+$(C_CODE_OFFSET)						\
-					-DRAM_LOC=$(RAM_LOC)
-
-ASFLAGS			:=	-l -plosgffw -Isrc -I../gb-common						\
-					-I$(OUTPUT)/$(PROJECTNAME)
+					-DRAM_LOC=$(RAM_LOC)										\
+					-DLEADER_TITLE=\"$(LEADER_TITLE)\"
 
 LDFLAGS			:=	-mjwx -m \
 					-b _ENTRYPOINT=$(CODE_LOC)+0x100						\
@@ -97,39 +93,11 @@ LDFLAGS			:=	-mjwx -m \
 					-g CODE=$(CODE_LOC)+$(C_CODE_OFFSET)					\
 					-g _STACK_PTR=$(STACK_PTR)
 
-FXFLAGS			:=	-C -p 0 -v -m $(MBC) -O -r $(RAM_SIZE) 					\
-					-t $(TITLE)
-
-###############################################################################
-#	 Files used to build
-###############################################################################
-BIN				:=	$(PROJECTNAME).gbc
-
-# c-files must be sorted in alphabetic order for correct memory locations
-# during link step
-SOURCES			:=	$(sort $(wildcard src/*.c))
-HEADERS			:=	$(wildcard src/*.h)
-ASSEMBLY		:=	$(wildcard src/*.asm)
-BITMAPS			:=	$(wildcard assets/*.png)
-
-###############################################################################
-#	Derived variables
-###############################################################################
-BUILD_DIR		:=	$(OUTPUT)/$(PROJECTNAME)
-OBJS			:=	$(SOURCES:.c=.rel) $(ASSEMBLY:.asm=.rel)
-OBJS			:=	$(foreach file,$(OBJS), $(BUILD_DIR)/$(notdir $(file)))
-OBJS			:=  $(filter-out %/main.rel, $(OBJS))
-BITMAPS			:=  $(foreach file,$(BITMAPS), $(BUILD_DIR)/$(notdir $(file)))
-ASSETS			:=	$(BITMAPS:.png=_bin.h)
-
 ###############################################################################
 #	Build rules
 ###############################################################################
 
-all: $(BUILD_DIR) $(BUILD_DIR)/$(PROJECTNAME).fixed.gbc $(ASSETS)
-
-$(BUILD_DIR):
-	@mkdir -p $(BUILD_DIR)
+all: $(BUILD_DIR) $(BUILD_DIR)/$(PROJECTNAME).fixed.gbc $(GEN_HEADERS)
 
 # main build target
 $(BUILD_DIR)/$(PROJECTNAME).gbc: $(BUILD_DIR)/$(PROJECTNAME).ihx
@@ -150,30 +118,9 @@ $(BUILD_DIR)/prebuild.gbc: $(BUILD_DIR)/prebuild.ihx
 $(BUILD_DIR)/ram_code.gbc:	$(BUILD_DIR)/prebuild.gbc
 	@dd if=$< of=$@ skip=$(shell printf "%d" $(RAM0)) bs=1 count=4k seek=0 2> /dev/null
 
-# source code rules
-$(BUILD_DIR)/%.rel: src/%.c $(HEADERS) $(ASSETS) Makefile
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/%.rel: src/%.asm $(ASSETS) Makefile
-	$(AS) $(ASFLAGS) $@ $<
-
 # asset rules
-$(BUILD_DIR)/%.png: assets/%.png
+$(BUILD_DIR)/%.png: assets/%.png | $(BUILD_DIR)
 	@cp $< $@
-
-# general rules for different file types
-%_gbc.h: %.gbc
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
-
-%_bin.h: %.bin
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
-
-%.bin: %.png
-	png2bin $<
-
-%.fixed.gbc: %.gbc
-	@cp $< $@
-	$(FX) $(FXFLAGS) $@
 
 ###############################################################################
 #	Specific dependencies for certain files

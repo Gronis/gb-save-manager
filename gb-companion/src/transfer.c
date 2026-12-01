@@ -9,7 +9,7 @@
 #include "area_ram.h"
 
 void try_update_progress_bar(uint8_t progress){
-    uint8_t* dst = (uint8_t*)(get_tile_position(4, 6) + progress / 8);
+    uint8_t* dst = as_u8_ptr(get_tile_position(4, 6) + progress / 8);
     uint8_t tile = pb_start_offset + (progress & 7);
     if (*rLY <= 144) {
         *dst = tile;
@@ -17,8 +17,8 @@ void try_update_progress_bar(uint8_t progress){
 }
 
 void send_last_byte(bool use_internal_clock){
-    // uint8_t fast_mode = (*rDevice_mode != DEVICE_MODE_GB) << 1;
-    *rSC = LINK_CABLE_ENABLE | use_internal_clock; // | fast_mode;
+    // uint8_t fast_mode = (*rDevice_mode != LINK_DEVICE_MODE_GB) << 1;
+    *rSC = SCF_START | use_internal_clock; // | fast_mode;
 }
 
 void send_byte(uint8_t byte, bool use_internal_clock){
@@ -38,7 +38,7 @@ uint8_t recv_byte(uint8_t timeout){
 }
 
 void wait_for_other_device(bool use_internal_clock) {
-    uint8_t packet_to_send = use_internal_clock? (uint8_t)~LINK_CABLE_MAGIC_BYTE_SYNC : LINK_CABLE_MAGIC_BYTE_SYNC;
+    uint8_t packet_to_send = use_internal_clock? (uint8_t)~LINK_MAGIC_BYTE_SYNC : LINK_MAGIC_BYTE_SYNC;
     uint8_t packet_to_receive = ~packet_to_send;
     uint8_t received_packet;
     do {
@@ -47,6 +47,7 @@ void wait_for_other_device(bool use_internal_clock) {
     } while (received_packet != packet_to_receive);
 }
 
+// In the order of link_header_t (common/link_protocol.h)
 void send_recv_header(bool use_internal_clock){
     send_byte(*rDevice_mode, use_internal_clock);
     *rDevice_mode_remote = recv_byte(0);
@@ -71,7 +72,7 @@ void ram_fn_transfer_header(void) {
 /// Power disruptions while cartridge ram is active can potentally cause memory
 /// corruption.
 void ram_fn_enable_cartridge_sram (void) {
-    uint8_t mbc_type                    = get_mbc_type(*rMBC_mode);
+    uint8_t mbc_type                    = gb_cartridge_mbc_type(*rMBC_mode);
     if (mbc_type == MBC_UNSUPPORTED) return;
     cartridge_mode_t* cartridge         = get_cartridge_mode_ptr(mbc_type);
     uint8_t* enable_addr                = as_addr(cartridge->bank_enable_addr);
@@ -89,7 +90,7 @@ void ram_fn_enable_cartridge_sram (void) {
 /// Make sure to do this when no longer working with cartridge ram in order
 /// to protect its content in case of a sudden power failure.
 void ram_fn_disable_cartridge_sram (void) {
-    uint8_t mbc_type                    = get_mbc_type(*rMBC_mode);
+    uint8_t mbc_type                    = gb_cartridge_mbc_type(*rMBC_mode);
     if (mbc_type == MBC_UNSUPPORTED) return;
     cartridge_mode_t* cartridge         = get_cartridge_mode_ptr(mbc_type);
     uint8_t* disable_addr               = as_addr(cartridge->bank_enable_addr);
@@ -99,41 +100,19 @@ void ram_fn_disable_cartridge_sram (void) {
 }
 
 uint16_t ram_fn_get_number_of_pkts_sram (bool is_leader) {
-    uint8_t worker_sram_size;
-    uint8_t worker_mbc_mode;
-    if (is_leader){
-        worker_sram_size                = *rSRAM_size_remote;
-        worker_mbc_mode                 = *rMBC_mode_remote;
-    } else {
-        worker_sram_size                = *rSRAM_size;
-        worker_mbc_mode                 = *rMBC_mode;
+    // The worker's cartridge decides
+    if (is_leader) {
+        return gb_cartridge_save_packets(*rMBC_mode_remote, *rSRAM_size_remote);
     }
-    uint8_t worker_mbc_type             = get_mbc_type(worker_mbc_mode);
-    if (worker_mbc_type == MBC_UNSUPPORTED) return 0;
-
-    // Some MBC types override the bank size found in the cartridge header
-    cartridge_mode_t* worker_cartridge  = get_cartridge_mode_ptr(worker_mbc_type);
-
-    // Use MBC size override (only used for MBC2 and Gamboy Camera right now)
-    if (worker_cartridge->base_size_override != 0){
-        return 1 << worker_cartridge->base_size_override;
-    }
-
-    // Read sram size from cartridge
-    if (worker_sram_size >= 2) {
-        return 64 << cartridge_sram_table[worker_sram_size - 2];
-    }
-
-    // This means game does not have SRAM
-    return 0;
+    return gb_cartridge_save_packets(*rMBC_mode, *rSRAM_size);
 }
 
 void ram_fn_perform_transfer(void) {
 
     *rTransferError = false;
     uint8_t transfer_mode = *rTransfer_mode | *rTransfer_mode_remote;
-    bool backup_save  = (TRANSFER_MODE_BACKUP_SAVE  == (transfer_mode & TRANSFER_MODE_BACKUP_SAVE));
-    bool restore_save = (TRANSFER_MODE_RESTORE_SAVE == (transfer_mode & TRANSFER_MODE_RESTORE_SAVE));
+    bool backup_save  = (LINK_TRANSFER_MODE_BACKUP  == (transfer_mode & LINK_TRANSFER_MODE_BACKUP));
+    bool restore_save = (LINK_TRANSFER_MODE_RESTORE == (transfer_mode & LINK_TRANSFER_MODE_RESTORE));
 
     bool is_leader = *rRole == ROLE_LEADER;
     bool use_internal_clock = is_leader;
@@ -146,7 +125,7 @@ void ram_fn_perform_transfer(void) {
     uint8_t next_bank_number            = 0;
     uint8_t visual_tile_row_index       = 0;
 
-    cartridge_mode_t* cartridge         = get_cartridge_mode_ptr(get_mbc_type(*rMBC_mode));
+    cartridge_mode_t* cartridge         = get_cartridge_mode_ptr(gb_cartridge_mbc_type(*rMBC_mode));
     uint8_t* data_ptr_end               = as_addr(cartridge->bank_data_addr_end);
     volatile uint8_t* data_ptr          = data_ptr_end;
     bool inc_data_ptr                   = true;
@@ -175,7 +154,7 @@ void ram_fn_perform_transfer(void) {
             }
         }
 
-        for (uint8_t i = 0; i < PACKET_SIZE && !(*rTransferError); ++i, data_ptr+=inc_data_ptr){
+        for (uint8_t i = 0; i < LINK_PACKET_SIZE && !(*rTransferError); ++i, data_ptr+=inc_data_ptr){
 
             // Progress ROM/RAM Bank if necessary
             if (data_ptr >= data_ptr_end) {

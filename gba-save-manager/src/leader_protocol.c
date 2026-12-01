@@ -1,27 +1,7 @@
 #include "leader_protocol.h"
 #include "link.h"
 #include "save.h"
-
-// From gb-companion/src/cartridges.h and cartridges.c
-#define MBC_UNSUPPORTED         0
-#define MBC_1                   1
-#define MBC_2                   2
-#define MBC_3                   3
-#define MBC_5                   5
-#define MBC_5_RUMBLE            (MBC_5 | 0x10)
-#define MBC_GB_CAMERA           0x20
-
-// cartridge_sram_table: packets are 64 << this, for SRAM size codes 2-5
-static const uint8_t sram_size_shift[] = {
-    1,      // 2: 8kB
-    3,      // 3: 32kB
-    5,      // 4: 128kB
-    4,      // 5: 64kB
-};
-
-// base_size_override: packets are 1 << this, regardless of SRAM size code
-#define MBC_2_PACKETS_SHIFT         3   // 512 bytes
-#define MBC_GB_CAMERA_PACKETS_SHIFT 11  // 128kB
+#include "gb_cartridge.h"
 
 static uint16_t gap = LEADER_GAP_DEFAULT;
 
@@ -65,17 +45,6 @@ leader_probe_t leader_probe(uint8_t *reply) {
     return state;
 }
 
-// Same as get_mbc_type
-static uint8_t get_mbc_type(uint8_t mbc) {
-    if (0x01 <= mbc && mbc <= 0x03) return MBC_1;
-    if (0x05 <= mbc && mbc <= 0x06) return MBC_2;
-    if (0x0F <= mbc && mbc <= 0x13) return MBC_3;
-    if (0x19 <= mbc && mbc <= 0x1B) return MBC_5;
-    if (0x1C <= mbc && mbc <= 0x1E) return MBC_5_RUMBLE;
-    if (mbc == 0xFC) return MBC_GB_CAMERA;
-    return MBC_UNSUPPORTED;
-}
-
 link_header_t leader_header(uint8_t transfer_mode) {
     return (link_header_t) {
         .device_mode = LINK_DEVICE_MODE_AGB,
@@ -113,22 +82,7 @@ uint32_t leader_save_size(const link_header_t *worker) {
     if (leader_is_gba_cartridge(worker)) {
         return save_size(worker->sram_size);
     }
-    uint8_t mbc_type = get_mbc_type(worker->mbc);
-    if (mbc_type == MBC_UNSUPPORTED) {
-        return 0;
-    }
-    if (mbc_type == MBC_2) {
-        return LINK_PACKET_SIZE << MBC_2_PACKETS_SHIFT;
-    }
-    if (mbc_type == MBC_GB_CAMERA) {
-        return LINK_PACKET_SIZE << MBC_GB_CAMERA_PACKETS_SHIFT;
-    }
-    // gb-companion reads past its table for SRAM size codes above 5, so the
-    // worker's packet count is unknown then. Treat as unsupported.
-    if (worker->sram_size >= 2 && worker->sram_size <= 5) {
-        return (LINK_PACKET_SIZE * 64) << sram_size_shift[worker->sram_size - 2];
-    }
-    return 0;
+    return gb_cartridge_save_packets(worker->mbc, worker->sram_size) * LINK_PACKET_SIZE;
 }
 
 bool leader_poll(uint8_t tag, uint32_t attempts, uint8_t *value) {

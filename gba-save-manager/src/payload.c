@@ -1,6 +1,6 @@
 // The companions sent to the second GBA by multiboot. Their images are built
 // by other projects in this repo and padded to a multiple of 16 bytes by the
-// Makefile.
+// Makefile, as multiboot requires.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -16,13 +16,6 @@ extern const uint8_t gba_companion_mb[gba_companion_mb_length] __attribute__((al
 #define INCLUDE_BIN_DATA_DONT_USE_IN_HEADER
 #include "gb_companion_mb_bin.h"
 #include "gba_companion_mb_bin.h"
-
-// bin2c strips trailing FFh bytes. Zero padding survives that, but an image
-// ending with FFh bytes at a multiple of 16 would not.
-_Static_assert(gb_companion_mb_length % 16 == 0,
-               "gb-companion_mb image must be padded to a multiple of 16 bytes");
-_Static_assert(gba_companion_mb_length % 16 == 0,
-               "gba-companion_mb image must be padded to a multiple of 16 bytes");
 
 // gb-companion is silent until the GB/GBC switch in the cartridge slot of the
 // 2nd GBA is pressed (see save_mode.c), so it asks for the cartridge right

@@ -53,6 +53,7 @@
 //#
 //#**************************************************************************
 
+#define _ROM          ((uint8_t*)0x0000) // 0x0000->0x3FFF
 #define _VRAM         ((uint8_t*)0x8000) // 0x8000->0x9FFF
 #define _SCRN0        ((uint8_t*)0x9800) // 0x9800->0x9BFF
 #define _SCRN1        ((uint8_t*)0x9C00) // 0x9C00->0x9FFF

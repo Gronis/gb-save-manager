@@ -1,5 +1,6 @@
 #include "eeprom.h"
 #include "hardware.h"
+#include "timer.h"
 
 // The EEPROM answers in the whole upper area of the cartridge bus. Only the
 // last 256 bytes work for every ROM size (GBATEK).
@@ -10,8 +11,8 @@
 // Reply to a read: 4 bits to ignore, then 64 data bits
 #define READ_BITS               (4 + 64)
 
-// Timer 1 ticks (~61us) to wait for a write. GBATEK: ~6.8ms, check for 10ms.
-#define WRITE_TIMEOUT           (20 * 16)
+// GBATEK: a write takes ~6.8ms, check for 10ms. With a margin on top.
+#define WRITE_TIMEOUT           TIMER_MS(20)
 
 static uint16_t bits[MAX_BITS];
 
@@ -61,11 +62,9 @@ bool eeprom_write_block(uint16_t block, const uint8_t *data, int address_bits) {
     dma_copy(bits, EEPROM, n);
 
     // Bit 0 reads 1 once the write is done
-    REG_TM1CNT_H = 0;
-    REG_TM1CNT_L = 0;
-    REG_TM1CNT_H = TIMER_START | TIMER_PRESCALER_1024;
+    timer_restart(TIMER_SAVE);
     while (!(*EEPROM & 1)) {
-        if (REG_TM1CNT_L >= WRITE_TIMEOUT) {
+        if (timer_ticks(TIMER_SAVE) >= WRITE_TIMEOUT) {
             return false;
         }
     }

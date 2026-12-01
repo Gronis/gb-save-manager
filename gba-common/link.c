@@ -1,30 +1,20 @@
-#include <stddef.h>
 #include "link.h"
 #include "hardware.h"
+#include "idle.h"
+#include "timer.h"
 
-// Timer 0 counts the time since the last exchange: for the leader, to keep
-// the gap, and for the worker, to give up waiting. Timer 1 is used by the
-// save drivers.
-#define WORKER_TIMEOUT          (2 * 16384)
+// TIMER_LINK counts the time since the last exchange: for the leader to keep
+// the gap, and for the worker to give up waiting
+#define WORKER_TIMEOUT          TIMER_MS(2000)
 
 #define WORKER_MODE             (SIO_8BIT | SIO_SO_HIGH)
 
-static void (*idle_function)(void) = NULL;
-
-ALWAYS_INLINE void timer_restart(void) {
-    REG_TM0CNT_H = 0;
-    REG_TM0CNT_L = 0;
-    REG_TM0CNT_H = TIMER_START | TIMER_PRESCALER_1024;
-}
-
 // After ~4s without exchanges the timer wraps around to 0, which at worst
 // waits one extra gap
-ALWAYS_INLINE void wait_since_last_exchange(uint16_t ticks) {
-    if (REG_TM0CNT_H & TIMER_START) {
-        while (REG_TM0CNT_L < ticks) {
-            if (idle_function != NULL) {
-                idle_function();
-            }
+ALWAYS_INLINE void wait_since_last_exchange(uint16_t gap) {
+    if (timer_started(TIMER_LINK)) {
+        while (timer_ticks(TIMER_LINK) < gap) {
+            idle();
         }
     }
 }
@@ -45,12 +35,8 @@ IWRAM_CODE uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
     REG_SIOCNT |= SIO_START;
     while (REG_SIOCNT & SIO_START);
     uint32_t reply = bits == 32 ? REG_SIODATA32 : (uint8_t)REG_SIODATA8;
-    timer_restart();
+    timer_restart(TIMER_LINK);
     return reply;
-}
-
-void link_set_idle(void (*idle)(void)) {
-    idle_function = idle;
 }
 
 IWRAM_CODE void link_worker_init(void) {
@@ -73,11 +59,9 @@ IWRAM_CODE uint8_t link_received(void) {
 }
 
 IWRAM_CODE bool link_receive(uint8_t *byte) {
-    REG_TM0CNT_H = 0;
-    REG_TM0CNT_L = 0;
-    REG_TM0CNT_H = TIMER_START | TIMER_PRESCALER_1024;
+    timer_restart(TIMER_LINK);
     while (!link_done()) {
-        if (REG_TM0CNT_L >= WORKER_TIMEOUT) {
+        if (timer_ticks(TIMER_LINK) >= WORKER_TIMEOUT) {
             return false;
         }
     }

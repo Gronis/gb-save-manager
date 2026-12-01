@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include "screen.h"
 #include "iwram.h"
+#include "idle.h"
+#include "text.h"
 
 #define INCLUDE_BIN_DATA_DONT_USE_IN_HEADER
 #include "font_bin.h"
@@ -17,8 +19,7 @@
 #define LETTER_SPACING          1
 #define SPACE_WIDTH             3
 
-// bin2c strips trailing 0xFF bytes, which would make the last glyphs unsafe
-// to read. This also catches a font image of the wrong size.
+// Glyphs are read by their code, so the font must have all of them
 _Static_assert(font_length == GLYPH_COUNT * GLYPH_SIZE,
                "font.png must be 128x64 pixels with 1 bit per pixel");
 
@@ -35,8 +36,6 @@ static volatile uint16_t *target = back_buffer;
 // Rows changed since they were last copied: top inclusive, bottom exclusive
 static int dirty_top = SCREEN_HEIGHT;
 static int dirty_bottom = 0;
-
-static void (*idle_function)(void) = NULL;
 
 // Rows one vertical blank (~4.9ms) has time for. DMA from EWRAM to VRAM
 // takes ~8 cycles per 32-bit word, so 64 rows (7680 words) take ~3.7ms.
@@ -126,15 +125,9 @@ void screen_init_zoomed(void) {
     REG_DISPCNT = MODE_3 | BG2_ON;
 }
 
-void screen_set_idle(void (*idle)(void)) {
-    idle_function = idle;
-}
-
 static void wait_while_vcount(bool in_vblank) {
     while ((REG_VCOUNT >= SCREEN_HEIGHT) == in_vblank) {
-        if (idle_function != NULL) {
-            idle_function();
-        }
+        idle();
     }
 }
 
@@ -198,25 +191,15 @@ int screen_draw_text(int x, int y, const char *text, uint16_t color) {
 }
 
 int screen_draw_hex(int x, int y, uint32_t value, int digits, uint16_t color) {
-    char text[9];
-    if (digits < 1) digits = 1;
-    if (digits > 8) digits = 8;
-    for (int i = digits - 1; i >= 0; --i, value >>= 4) {
-        text[i] = "0123456789ABCDEF"[value & 0xF];
-    }
-    text[digits] = 0;
+    char text[TEXT_HEX_LENGTH];
+    text_hex(text, value, digits);
     return screen_draw_text(x, y, text, color);
 }
 
 int screen_draw_dec(int x, int y, uint32_t value, uint16_t color) {
-    char text[11];
-    int i = sizeof(text) - 1;
-    text[i] = 0;
-    do {
-        text[--i] = '0' + value % 10;
-        value /= 10;
-    } while (value != 0);
-    return screen_draw_text(x, y, &text[i], color);
+    char text[TEXT_DEC_LENGTH];
+    text_dec(text, value);
+    return screen_draw_text(x, y, text, color);
 }
 
 int screen_text_width(const char *text) {

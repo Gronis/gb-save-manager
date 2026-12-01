@@ -102,8 +102,9 @@ $(OFILES): $(HEADERS) $(GBA_HEADERS) $(GBC_BUILD_DIR)/$(VRAM_PAYLOAD_HEADER) $(G
 $(BUILD_DIR)/%.o: src/%.c
 	$(CC) $(CFLAGS) $(INCLUDES) $(DEFINES) -c $< -o $@
 
+# -s: as in common/assets.mk
 %_gbc.h: %.gbc
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
+	bin2c -s $< $(notdir $(basename $<)) > $(basename $@).h
 
 $(GBC_BUILD_DIR)/$(VRAM_ROM): ../$(GBC_PROJECT)/* ../$(GBC_PROJECT)/*/*
 	@(cd ../$(GBC_PROJECT) && make OUTPUT=$(OUTPUT))

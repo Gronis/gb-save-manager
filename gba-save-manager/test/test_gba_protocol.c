@@ -15,6 +15,7 @@
 #include <time.h>
 #include "leader_protocol.h"
 #include "link.h"
+#include "link_transfer.h"
 #include "save.h"
 #include "worker_protocol.h"
 

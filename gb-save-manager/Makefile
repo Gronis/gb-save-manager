@@ -7,24 +7,6 @@
 # on GBA or non-GBA hardware
 #
 
-
-###############################################################################
-#	Tools
-###############################################################################
-CC				:=	sdcc
-AS				:=	sdasgb
-LD				:=	sdldgb
-BN				:=	makebin
-FX				:=	rgbfix
-
-###############################################################################
-#	Static Addresses
-###############################################################################
-VRAM0			:=	0x8000
-VRAM1			:=	0x8800
-RAM0			:=	0xC000
-RAM1			:=	0xD000
-
 ###############################################################################
 #	Project Constants
 ###############################################################################
@@ -35,95 +17,46 @@ WRAM_ROM		:=	gb-companion_ram.gbc
 OUTPUT			:=	.
 
 ###############################################################################
-#	 Files used to build
-###############################################################################
-BIN				:=	$(PROJECTNAME).gbc
-VRAM_PROJ		:=	$(basename $(VRAM_ROM))
-WRAM_PROJ		:=	$(basename $(WRAM_ROM))
-
-# c-files must be sorted in alphabetic order for correct memory locations
-# during link step
-SOURCES			:=	$(sort $(wildcard src/*.c))
-HEADERS			:=	$(wildcard src/*.h)
-ASSEMBLY		:=	$(wildcard src/*.asm)
-
-###############################################################################
 #	Cartridge Header data
-#	https://gbdev.io/pandocs/The_Cartridge_Header.html#0147--cartridge-type
 ###############################################################################
-TITLE			:=	GBSAVEMANAG
+# = so it takes LEADER_TITLE from gb.mk
+TITLE			=	$(LEADER_TITLE)
 # MBC				:=  0x10	# MBC3 + RAM + BATTERY + TIMER
 MBC				:=  0x1B	# MBC5 + RAM + BATTERY
 # RAM_SIZE		:=	3		# 32kB
 RAM_SIZE		:=	4		# 128kB Need this size for big saves (GB Camera)
 
 ###############################################################################
-#	Derived variables
+#	Files used to build
 ###############################################################################
-VRAM_ROM_HEADER	:=	$(notdir $(VRAM_ROM:.gbc=_gbc.h))
-WRAM_ROM_HEADER	:=	$(notdir $(WRAM_ROM:.gbc=_gbc.h))
-BUILD_DIR		:=	$(OUTPUT)/$(PROJECTNAME)
-OBJS			:=	$(SOURCES:.c=.rel) $(ASSEMBLY:.asm=.rel)
-OBJS			:=	$(foreach file,$(OBJS), $(BUILD_DIR)/$(notdir $(file)))
-IHX				:=	$(BIN:.gbc=.ihx)
-HEADERS			:=	$(HEADERS) \
-					$(OUTPUT)/$(VRAM_PROJ)/$(VRAM_ROM_HEADER)				\
-					$(OUTPUT)/$(WRAM_PROJ)/$(WRAM_ROM_HEADER)
+VRAM_PROJ		:=	$(basename $(VRAM_ROM))
+WRAM_PROJ		:=	$(basename $(WRAM_ROM))
+GEN_HEADERS		:=	$(OUTPUT)/$(VRAM_PROJ)/$(VRAM_PROJ)_gbc.h				\
+					$(OUTPUT)/$(WRAM_PROJ)/$(WRAM_PROJ)_gbc.h
+
+include ../gb-common/gb.mk
 
 ###############################################################################
 #	Options/flags for tools
 ###############################################################################
-CFLAGS			:=	--verbose --std-c99 -msm83 								\
-					--opt-code-size --peep-asm 								\
-					-Isrc -I../gb-common									\
-					-I$(OUTPUT)/$(PROJECTNAME)								\
-					-I$(OUTPUT)/$(VRAM_PROJ) 								\
-					-I$(OUTPUT)/$(WRAM_PROJ) 								\
-					--peep-return -Wa-l -Wl-m
-
-ASFLAGS			:=	-l -plosgffw -Isrc -I../gb-common						\
-					-I$(OUTPUT)/$(PROJECTNAME)
+CFLAGS			+=	-I$(OUTPUT)/$(VRAM_PROJ) -I$(OUTPUT)/$(WRAM_PROJ)
 
 LDFLAGS			:=	-mjwx -m 												\
 					-b _ENTRYPOINT=0x100 									\
 					-b _CODE=0x150 											\
 					-g _STACK_PTR=$(STACK_PTR)
 
-FXFLAGS			:=	-C -p 0 -v -m $(MBC) -O -r $(RAM_SIZE) 					\
-					-t $(TITLE)
-
 ###############################################################################
 #	Build rules
 ###############################################################################
 
-all: $(BUILD_DIR) $(BUILD_DIR)/$(BIN:.gbc=.fixed.gbc) 						\
-	 $(OUTPUT)/$(VRAM_PROJ)/$(VRAM_ROM_HEADER) 								\
-	 $(OUTPUT)/$(WRAM_PROJ)/$(WRAM_ROM_HEADER)
+all: $(BUILD_DIR) $(BUILD_DIR)/$(PROJECTNAME).fixed.gbc $(GEN_HEADERS)
 
-$(BUILD_DIR):
-	@mkdir -p $(BUILD_DIR)
-
-$(BUILD_DIR)/$(BIN): $(BUILD_DIR)/$(IHX)
+$(BUILD_DIR)/$(PROJECTNAME).gbc: $(BUILD_DIR)/$(PROJECTNAME).ihx
 	$(BN) -Z $< $@
 
-$(BUILD_DIR)/$(IHX): $(OBJS)
+$(BUILD_DIR)/$(PROJECTNAME).ihx: $(OBJS)
 	$(LD) $(LDFLAGS) -i $@ $^ -e
-
-$(BUILD_DIR)/%.rel: src/%.c $(HEADERS) Makefile
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(BUILD_DIR)/%.rel: src/%.asm Makefile
-	$(AS) $(ASFLAGS) $@ $<
-
-%_gbc.h: %.gbc
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
-
-%_bin.h: %.bin
-	bin2c $< $(notdir $(basename $<)) > $(basename $@).h
-
-%.fixed.gbc: %.gbc
-	@cp $< $@
-	$(FX) $(FXFLAGS) $@
 
 $(OUTPUT)/$(VRAM_PROJ)/$(VRAM_ROM):
 	@(cd .. && make $(VRAM_PROJ) OUTPUT=$(OUTPUT))

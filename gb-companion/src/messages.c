@@ -129,7 +129,7 @@ const uint8_t message_transfer_error_data[] = {
 };
 
 const uint8_t message_resize_save_data[] = {
-    3,
+    2,
     pos(4,  0),  text_resize_tile_index,
     pos(8,  0),  text_save_tile_index,
 };

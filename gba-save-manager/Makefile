@@ -19,7 +19,7 @@ GBA_GAME_CODE		:=	4GSM
 
 # Multiboot images, as headers for src/payload.c
 PAYLOADS			:=	$(foreach companion,$(COMPANIONS),$(OUTPUT)/$(PROJECTNAME)/$(subst -,_,$(companion)).bin)
-GENERATED_HEADERS	:=	$(PAYLOADS:.bin=_bin.h)
+GEN_HEADERS			:=	$(PAYLOADS:.bin=_bin.h)
 
 include ../gba-common/project.mk
 
@@ -35,7 +35,7 @@ $(BUILD_DIR)/save_type.checked: $(BUILD_DIR)/$(BIN)
 	@touch $@
 
 # Multiboot images, padded with zeros to a multiple of 16 bytes as required
-# by multiboot. Zeros also survive bin2c, which strips trailing FFh bytes.
+# by multiboot
 $(BUILD_DIR)/gb_companion_mb.bin: $(OUTPUT)/gb-companion_mb/gb-companion_mb.gba | $(BUILD_DIR)
 	cp $< $@
 	truncate -s %16 $@

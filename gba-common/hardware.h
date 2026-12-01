@@ -3,16 +3,16 @@
 
 // GBA hardware definitions.
 //
-// Only what this project uses is defined here. Names follow libgba so code
-// that used <gba.h> keeps working unchanged. Access widths and signedness
-// match what libgba expands to, since that decides which load/store
-// instructions the compiler emits.
+// Only what this project uses is defined here. Names follow libgba, which the
+// code used before, except for the timers: one macro per register, indexed by
+// timer (see timer.h). Access widths and signedness match what libgba expands
+// to, since that decides which load/store instructions the compiler emits.
 //
 // GBA hardware docs: https://problemkaputt.de/gbatek.htm
 
 #include <stdint.h>
 
-#define REG_BASE                0x04000000
+#define REG_BASE                ((uintptr_t)0x04000000)
 
 // Memory
 #define VRAM                    ((volatile uint16_t *)0x06000000)
@@ -73,15 +73,11 @@
 #define DMA_32BIT               0x04000000
 #define DMA_ENABLE              0x80000000
 
-// Timers. Reading CNT_L gives the counter, writing it sets the reload value.
-#define REG_TM0CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x100))
-#define REG_TM0CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x102))
-#define REG_TM1CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x104))
-#define REG_TM1CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x106))
-#define REG_TM2CNT_L            (*(volatile uint16_t *)(REG_BASE + 0x108))
-#define REG_TM2CNT_H            (*(volatile uint16_t *)(REG_BASE + 0x10A))
+// Timers 0-3 (see timer.h). Reading CNT_L gives the counter, writing it sets
+// the reload value.
+#define REG_TMCNT_L(n)          (*(volatile uint16_t *)(REG_BASE + 0x100 + 4 * (n)))
+#define REG_TMCNT_H(n)          (*(volatile uint16_t *)(REG_BASE + 0x102 + 4 * (n)))
 
-#define TIMER_PRESCALER_64      0x0002  // 262144Hz, one tick is ~3.8us
 #define TIMER_PRESCALER_1024    0x0003  // 16384Hz, one tick is ~61us
 #define TIMER_START             0x0080
 
@@ -95,8 +91,6 @@
 
 // SIOCNT in normal mode
 #define SIO_CLK_INT             0x0001  // Internal clock, this side is master
-#define SIO_2MHZ                0x0002  // Internal clock at 2MHz instead of 256kHz
-#define SIO_RDY                 0x0004  // SI input state (read only)
 #define SIO_SO_HIGH             0x0008  // SO output when not transferring
 #define SIO_START               0x0080  // Start transfer, cleared when done
 #define SIO_8BIT                0x0000

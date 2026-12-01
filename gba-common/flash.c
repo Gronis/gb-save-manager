@@ -1,6 +1,7 @@
 #include "flash.h"
 #include "hardware.h"
 #include "iwram.h"
+#include "timer.h"
 
 // Everything that accesses the chip runs from IWRAM (see flash.h). All chip
 // access goes through chip_read and chip_write, so the driver can also be
@@ -41,12 +42,11 @@ void chip_write(uint32_t addr, uint8_t value);
 #define ID_SANYO                0x1362  // 128kB
 #define ID_MACRONIX_128K        0x09C2  // 128kB
 
-// Timeouts in timer ticks (~61us). GBATEK lists at most 10ms per byte and
-// 2s per sector erase (Macronix). Both get a margin on top.
-#define TICKS_PER_MS            16
-#define TIMEOUT_WRITE           (20 * TICKS_PER_MS)
-#define TIMEOUT_ERASE           (3000 * TICKS_PER_MS)
-#define DELAY_ID                (20 * TICKS_PER_MS)
+// GBATEK lists at most 10ms per byte and 2s per sector erase (Macronix). Both
+// get a margin on top.
+#define TIMEOUT_WRITE           TIMER_MS(20)
+#define TIMEOUT_ERASE           TIMER_MS(3000)
+#define DELAY_ID                TIMER_MS(20)
 
 // GBATEK: Nintendo's library retries a failed erase or write up to 3 times
 #define RETRIES                 3
@@ -60,22 +60,16 @@ IWRAM_CODE static void command(uint8_t cmd) {
     chip_write(CMD_ADDR_1, cmd);
 }
 
-IWRAM_CODE static void timer_restart(void) {
-    REG_TM1CNT_H = 0;
-    REG_TM1CNT_L = 0;
-    REG_TM1CNT_H = TIMER_START | TIMER_PRESCALER_1024;
-}
-
 IWRAM_CODE static void delay(uint16_t ticks) {
-    timer_restart();
-    while (REG_TM1CNT_L < ticks);
+    timer_restart(TIMER_SAVE);
+    while (timer_ticks(TIMER_SAVE) < ticks);
 }
 
 // Wait until the byte at addr reads value. Returns false on timeout.
 IWRAM_CODE static bool wait_for(uint32_t addr, uint8_t value, uint16_t timeout) {
-    timer_restart();
+    timer_restart(TIMER_SAVE);
     while (chip_read(addr) != value) {
-        if (REG_TM1CNT_L >= timeout) {
+        if (timer_ticks(TIMER_SAVE) >= timeout) {
             return false;
         }
     }

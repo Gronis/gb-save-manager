@@ -11,11 +11,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "link_protocol.h"
+#include "timer.h"
 
-// Time between two bytes, in timer ticks of ~61us. gb-companion needs this
-// time to handle a byte and get ready for the next one. 16 ticks is ~1ms,
-// about the same as a byte takes between two GBs (8kHz clock).
-#define LEADER_GAP_DEFAULT          16
+// Time between two bytes, in timer ticks. gb-companion needs this time to
+// handle a byte and get ready for the next one: ~1ms, about the same as a
+// byte takes between two GBs (8kHz clock).
+#define LEADER_GAP_DEFAULT          TIMER_MS(1)
 // gba-companion handles a byte in a few us, during packets
 #define LEADER_GAP_GBA_CARTRIDGE    1
 #define LEADER_GAP_MIN              1
@@ -62,9 +63,10 @@ link_header_t leader_exchange_header(const link_header_t *leader);
 // True if the worker is gba-companion, with a GBA cartridge
 bool leader_is_gba_cartridge(const link_header_t *worker);
 
-// Size of the worker's save, a multiple of LINK_PACKET_SIZE: like
-// ram_fn_get_number_of_pkts_sram for GB cartridges, from the save type for
-// GBA cartridges. 0 for no save or unsupported cartridges.
+// Size of the worker's save, a multiple of LINK_PACKET_SIZE: from the cartridge
+// header for GB cartridges, the same way gb-companion does (gb_cartridge.h),
+// and from the save type for GBA cartridges. 0 for no save or unsupported
+// cartridges.
 uint32_t leader_save_size(const link_header_t *worker);
 
 // GBA cartridges only: send LINK_POLL_BYTE until the worker answers with tag
