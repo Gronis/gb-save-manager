@@ -10,12 +10,11 @@
 #define TX(x)                   ((x) * TILE)
 #define TY(y)                   (4 + (y) * TILE)
 
-// Where a message puts each text, like pos in gb-companion/src/messages.c. Each
-// text starts where the ink of gb-companion's image of it starts, which for
-// some is ink pixels into the tile (pos_ink). The check mark and cross are
-// whole tiles, the same in the font.
+// Where a message puts each text, like pos in gb-companion/src/messages.c. Some
+// of gb-companion's images of a text start a few pixels into the tile: those
+// texts start with a space here (4 pixels). The check mark and cross are whole
+// tiles, the same in the font.
 #define pos(x, y)               TX(x), TY(y)
-#define pos_ink(x, y, ink)      TX(x) + (ink), TY(y)
 
 const message_t message_header[] = {
     { pos(2, 0), "Role: Worker" },
@@ -46,15 +45,15 @@ const message_t message_link_cable_state_error[] = {
     { 0, 0, NULL },
 };
 
-// gb-companion says "Insert GB/GBC Cartridge" from pos(1, 5). This is shorter,
-// so it starts a bit further in to stay centered.
+// gb-companion says "Insert GB/GBC Cartridge" here. This is shorter, so it
+// starts two spaces in to stay centered.
 const message_t message_insert_gba_cartridge[] = {
-    { pos_ink(1, 5, 7), "Insert GBA Cartridge" },
+    { pos(1, 5), "  Insert GBA Cartridge" },
     { 0, 0, NULL },
 };
 
 const message_t message_insert_gbc_link_cable[] = {
-    { pos_ink(1, 5, 1), "Connect GBC Link Cable" },
+    { pos(1, 5), "Connect GBC Link Cable" },
     { 0, 0, NULL },
 };
 
@@ -64,12 +63,12 @@ const message_t message_waiting_for_leader[] = {
 };
 
 const message_t message_restoring_save[] = {
-    { pos_ink(3, 4, 5), "Restoring SAVE" },
+    { pos(3, 4), " Restoring SAVE" },
     { 0, 0, NULL },
 };
 
 const message_t message_backing_up_save[] = {
-    { pos_ink(2, 4, 5), "Backing up SAVE" },
+    { pos(2, 4), " Backing up SAVE" },
     { 0, 0, NULL },
 };
 
