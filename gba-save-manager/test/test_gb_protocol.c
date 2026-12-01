@@ -183,6 +183,17 @@ uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
     return out;
 }
 
+// The worker side of link_transfer_packet, not used: the worker is the model
+void link_send(uint8_t byte) {
+    (void)byte;
+    abort();
+}
+
+bool link_receive(uint8_t *byte) {
+    (void)byte;
+    abort();
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // Tests
 ///////////////////////////////////////////////////////////////////////////////
@@ -212,24 +223,25 @@ static void reset_link(void) {
 
 // Runs a whole transfer like the leader UI does. Returns the first packet
 // error, and the packet it happened at in *failed_packet.
-static leader_packet_t run(uint8_t mode, uint16_t *count, uint16_t *failed_packet) {
+static link_packet_t run(uint8_t mode, uint16_t *count, uint16_t *failed_packet) {
     *failed_packet = 0;
     if (!leader_sync(10)) {
         *count = 0;
-        return LEADER_PACKET_ERROR_NUMBER;
+        return LINK_PACKET_ERROR_NUMBER;
     }
     link_header_t leader = leader_header(mode);
     link_header_t remote = leader_exchange_header(&leader);
     *count = leader_save_size(&remote) / LINK_PACKET_SIZE;
+    link_transfer_t transfer = { .is_leader = true, .gap = leader_gap(),
+                                 .receiving = mode == LINK_TRANSFER_MODE_BACKUP };
     for (uint16_t p = 0; p < *count; ++p) {
-        leader_packet_t result = leader_transfer_packet(
-            p, &leader_buffer[p * LINK_PACKET_SIZE], mode == LINK_TRANSFER_MODE_RESTORE);
-        if (result != LEADER_PACKET_OK) {
+        link_packet_t result = link_transfer_packet(&transfer, p, &leader_buffer[p * LINK_PACKET_SIZE]);
+        if (result != LINK_PACKET_OK) {
             *failed_packet = p;
             return result;
         }
     }
-    return LEADER_PACKET_OK;
+    return LINK_PACKET_OK;
 }
 
 typedef struct {
@@ -265,8 +277,8 @@ static void test_transfers(void) {
         reset_link();
         fill_random(worker.sram, SAVE_SIZE, 1 + c);
         memset(leader_buffer, 0, SAVE_SIZE);
-        leader_packet_t result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-        CHECK(result == LEADER_PACKET_OK, "result %d at packet %u", result, failed);
+        link_packet_t result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
+        CHECK(result == LINK_PACKET_OK, "result %d at packet %u", result, failed);
         CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
         CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
         CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
@@ -277,7 +289,7 @@ static void test_transfers(void) {
         fill_random(leader_buffer, SAVE_SIZE, 100 + c);
         memset(worker.sram, 0, SAVE_SIZE);
         result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-        CHECK(result == LEADER_PACKET_OK, "result %d at packet %u", result, failed);
+        CHECK(result == LINK_PACKET_OK, "result %d at packet %u", result, failed);
         CHECK(count == cart->packets, "packets %u, want %u", count, cart->packets);
         CHECK(memcmp(leader_buffer, worker.sram, size) == 0, "data differs");
         CHECK(worker.state == WORKER_DONE, "worker state %d", worker.state);
@@ -291,7 +303,7 @@ static void test_transfers(void) {
 
 static void test_errors(void) {
     uint16_t count, failed;
-    leader_packet_t result;
+    link_packet_t result;
     uint32_t packet_3 = FIRST_PACKET_EXCHANGE + 3 * EXCHANGES_PER_PACKET;
 
     printf("backup  data corrupted on its way to leader\n");
@@ -300,7 +312,7 @@ static void test_errors(void) {
     fill_random(worker.sram, SAVE_SIZE, 7);
     corrupt_to_leader = packet_3 + 2 + 10;
     result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == LEADER_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
+    CHECK(result == LINK_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
     CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
 
     printf("restore data corrupted on its way to worker\n");
@@ -309,14 +321,14 @@ static void test_errors(void) {
     fill_random(leader_buffer, SAVE_SIZE, 8);
     corrupt_to_worker = packet_3 + 2 + 10;
     result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result == LEADER_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
+    CHECK(result == LINK_PACKET_ERROR_CHECKSUM && failed == 3, "result %d at packet %u", result, failed);
 
     printf("restore packet number corrupted on its way to worker\n");
     worker_reset(0x03, 2);
     reset_link();
     corrupt_to_worker = packet_3;
     result = run(LINK_TRANSFER_MODE_RESTORE, &count, &failed);
-    CHECK(result != LEADER_PACKET_OK && failed <= 4, "result %d at packet %u", result, failed);
+    CHECK(result != LINK_PACKET_OK && failed <= 4, "result %d at packet %u", result, failed);
     CHECK(worker.state == WORKER_ERROR, "worker state %d", worker.state);
 
     printf("backup  packet number corrupted on its way to leader\n");
@@ -324,7 +336,7 @@ static void test_errors(void) {
     reset_link();
     corrupt_to_leader = packet_3 + 1;
     result = run(LINK_TRANSFER_MODE_BACKUP, &count, &failed);
-    CHECK(result == LEADER_PACKET_ERROR_NUMBER && failed == 3, "result %d at packet %u", result, failed);
+    CHECK(result == LINK_PACKET_ERROR_NUMBER && failed == 3, "result %d at packet %u", result, failed);
 
     printf("sync    worker not answering\n");
     worker_reset(0x03, 2);

@@ -24,7 +24,9 @@
 //     save is written.
 // Until then gba-companion does not answer, and the leader gets FFh.
 
+#include <stdbool.h>
 #include <stdint.h>
+#include "iwram.h"
 
 #define LINK_MAGIC_BYTE_SYNC            0xAA
 // Answer of a worker without cartridge, so the leader can see that the
@@ -60,5 +62,34 @@ typedef struct {
 #define LINK_TAG_MASK                   0xF0
 #define LINK_PREPARED                   0xE0
 #define LINK_DONE                       0xD0
+
+// How one side takes part in a transfer
+typedef struct {
+    // The leader clocks each byte, gap ticks (see link.h) after the last one.
+    // The worker waits for the leader's clock, ~2s at most.
+    bool is_leader;
+    uint16_t gap;
+    // Data is received, or sent
+    bool receiving;
+    // Worker only: called with the packet number while the first byte of
+    // each packet waits for the leader, or NULL. The worker draws its
+    // progress here: between packets it has only the leader's gap.
+    void (*waiting)(uint16_t number);
+} link_transfer_t;
+
+typedef enum {
+    LINK_PACKET_OK,
+    LINK_PACKET_ERROR_TIMEOUT,      // Worker only: the leader stopped sending
+    LINK_PACKET_ERROR_NUMBER,       // The other side is at another packet
+    LINK_PACKET_ERROR_CHECKSUM,     // Data was not the same on both sides
+} link_packet_t;
+
+// Exchange packet number, like one iteration of ram_fn_perform_transfer in
+// gb-companion, for either side: data is LINK_PACKET_SIZE bytes. While
+// receiving, each side sends back the last byte it received.
+// gb-companion checks the packet number only when receiving and the checksum
+// only when sending. Both are checked here, on both sides.
+IWRAM_CODE link_packet_t link_transfer_packet(const link_transfer_t *transfer, uint16_t number,
+                                              uint8_t *data);
 
 #endif // GBA_LINK_PROTOCOL_H

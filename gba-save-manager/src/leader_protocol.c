@@ -131,40 +131,6 @@ uint32_t leader_save_size(const link_header_t *worker) {
     return 0;
 }
 
-leader_packet_t leader_transfer_packet(uint16_t number, uint8_t *data, bool leader_sends) {
-    // Both send their packet number. gb-companion only checks it when it
-    // receives, but a different number is an error either way.
-    uint16_t worker_number = exchange(number & 0xFF);
-    uint8_t last_received = exchange(number >> 8);
-    worker_number |= last_received << 8;
-
-    uint8_t checksum = 0;
-    for (int i = 0; i < LINK_PACKET_SIZE; ++i) {
-        if (leader_sends) {
-            checksum ^= data[i];
-            exchange(data[i]);
-        } else {
-            // Like the leader GB, send back the last received byte. The
-            // worker does not use it.
-            last_received = exchange(last_received);
-            data[i] = last_received;
-            checksum ^= last_received;
-        }
-    }
-
-    // Both send the checksum of the data. gb-companion only checks it when
-    // sending, but they must always be the same.
-    uint8_t worker_checksum = exchange(checksum);
-
-    if (worker_number != number) {
-        return LEADER_PACKET_ERROR_NUMBER;
-    }
-    if (worker_checksum != checksum) {
-        return LEADER_PACKET_ERROR_CHECKSUM;
-    }
-    return LEADER_PACKET_OK;
-}
-
 bool leader_poll(uint8_t tag, uint32_t attempts, uint8_t *value) {
     for (uint32_t i = 0; i < attempts; ++i) {
         uint8_t reply = exchange(LINK_POLL_BYTE);

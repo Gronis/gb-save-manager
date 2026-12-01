@@ -16,12 +16,12 @@ all: $(TESTS)
 	@for test in $(TESTS); do echo "== $$test"; $$test || exit 1; done
 
 # The leader protocol against a model of gb-companion
-$(OUTPUT)/test_gb_protocol: test_gb_protocol.c ../src/leader_protocol.c ../src/leader_protocol.h $(COMMON)/link.h $(COMMON)/link_protocol.h $(COMMON)/save.h
+$(OUTPUT)/test_gb_protocol: test_gb_protocol.c ../src/leader_protocol.c $(COMMON)/link_protocol.c ../src/leader_protocol.h $(COMMON)/link.h $(COMMON)/link_protocol.h $(COMMON)/save.h
 	@mkdir -p $(OUTPUT)
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
 
 # The leader protocol against gba-companion's worker side, as they are
-$(OUTPUT)/test_gba_protocol: test_gba_protocol.c ../src/leader_protocol.c ../src/leader_protocol.h $(COMPANION)/worker_protocol.c $(COMPANION)/worker_protocol.h $(COMMON)/link.h $(COMMON)/link_protocol.h $(COMMON)/save.h
+$(OUTPUT)/test_gba_protocol: test_gba_protocol.c ../src/leader_protocol.c $(COMMON)/link_protocol.c ../src/leader_protocol.h $(COMPANION)/worker_protocol.c $(COMPANION)/worker_protocol.h $(COMMON)/link.h $(COMMON)/link_protocol.h $(COMMON)/save.h
 	@mkdir -p $(OUTPUT)
 	$(CC) $(CFLAGS) -I$(COMPANION) -pthread $(filter %.c,$^) -o $@
 

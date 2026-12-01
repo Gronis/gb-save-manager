@@ -35,7 +35,8 @@ static bool exchanged;          // The loaded byte was exchanged
 static uint8_t worker_byte;
 static uint8_t leader_byte;
 static uint32_t exchange_count;
-static uint32_t corrupt_exchange;   // Exchange whose byte to the leader flips a bit, 0 = none
+static uint32_t corrupt_to_leader;  // Exchange whose byte to the leader flips a bit, 0 = none
+static uint32_t corrupt_to_worker;  // Exchange whose byte to the worker flips a bit, 0 = none
 static uint32_t lost_exchange;      // Exchange the worker misses, 0 = none
 
 static void deadline(struct timespec *ts, int ms) {
@@ -53,7 +54,8 @@ static void reset_link(void) {
     loaded = false;
     exchanged = false;
     exchange_count = 0;
-    corrupt_exchange = 0;
+    corrupt_to_leader = 0;
+    corrupt_to_worker = 0;
     lost_exchange = 0;
     pthread_mutex_unlock(&mutex);
 }
@@ -73,10 +75,10 @@ uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
     uint8_t reply = NOT_LOADED;
     if (loaded && exchange_count != lost_exchange) {
         reply = worker_byte;
-        if (exchange_count == corrupt_exchange) {
+        if (exchange_count == corrupt_to_leader) {
             reply ^= 0x01;
         }
-        leader_byte = data;
+        leader_byte = exchange_count == corrupt_to_worker ? data ^ 0x01 : data;
         loaded = false;
         exchanged = true;
         pthread_cond_broadcast(&changed);
@@ -137,7 +139,7 @@ typedef struct {
     uint8_t cartridge[SAVE_MAX_SIZE];
     // Results
     bool transferred;
-    worker_result_t result;
+    link_packet_t result;
     uint8_t buffer[SAVE_MAX_SIZE];
 } worker_t;
 
@@ -170,8 +172,12 @@ static bool worker_run_transfer(void) {
         return false;
     }
     worker.transferred = true;
-    worker.result = worker_transfer(worker.buffer, size, restore, NULL);
-    if (restore && worker.result == WORKER_OK) {
+    link_transfer_t transfer = { .is_leader = false, .receiving = restore };
+    worker.result = LINK_PACKET_OK;
+    for (uint32_t i = 0; i < size / LINK_PACKET_SIZE && worker.result == LINK_PACKET_OK; ++i) {
+        worker.result = link_transfer_packet(&transfer, i, &worker.buffer[i * LINK_PACKET_SIZE]);
+    }
+    if (restore && worker.result == LINK_PACKET_OK) {
         if (worker.write_result == SAVE_OK) {
             memcpy(worker.cartridge, worker.buffer, size);
         }
@@ -235,7 +241,7 @@ static void join_worker(void) {
 
 typedef struct {
     int failed_packet;          // -1 if none
-    leader_packet_t result;
+    link_packet_t result;
     uint32_t size;
     uint8_t save_type;
     uint8_t done;               // Result of writing the save
@@ -244,7 +250,7 @@ typedef struct {
 
 // Like run_transfer in src/save_mode.c
 static leader_result_t leader_transfer(bool restore) {
-    leader_result_t r = { -1, LEADER_PACKET_OK, 0, SAVE_NONE, 0xEE, false };
+    leader_result_t r = { -1, LINK_PACKET_OK, 0, SAVE_NONE, 0xEE, false };
     if (!leader_sync(100)) {
         return r;
     }
@@ -257,8 +263,9 @@ static leader_result_t leader_transfer(bool restore) {
     r.save_type = worker_header.sram_size;
     r.size = leader_save_size(&worker_header);
     for (uint32_t i = 0; i < r.size / LINK_PACKET_SIZE; ++i) {
-        r.result = leader_transfer_packet(i, &leader_buffer[i * LINK_PACKET_SIZE], restore);
-        if (r.result != LEADER_PACKET_OK) {
+        link_transfer_t transfer = { .is_leader = true, .gap = leader_gap(), .receiving = !restore };
+        r.result = link_transfer_packet(&transfer, i, &leader_buffer[i * LINK_PACKET_SIZE]);
+        if (r.result != LINK_PACKET_OK) {
             r.failed_packet = i;
             r.answered = true;
             return r;
@@ -302,7 +309,7 @@ static void test_transfers(void) {
             join_worker();
             CHECK(r.failed_packet == -1 && r.answered, "failed at %d with %d", r.failed_packet, r.result);
             CHECK(r.save_type == save_type && r.size == size, "type %d size %u", r.save_type, r.size);
-            CHECK(worker.transferred && worker.result == WORKER_OK, "worker result %d", worker.result);
+            CHECK(worker.transferred && worker.result == LINK_PACKET_OK, "worker result %d", worker.result);
             if (restore) {
                 CHECK(r.done == SAVE_OK, "done result %d", r.done);
             }
@@ -348,12 +355,23 @@ static void test_errors(void) {
 
     printf("byte corrupted on its way to the leader\n");
     start_worker(true, SAVE_SRAM_32K);
-    corrupt_exchange = FIRST_PACKET_EXCHANGE + 5 * EXCHANGES_PER_PACKET + 2 + 10;
+    corrupt_to_leader = FIRST_PACKET_EXCHANGE + 5 * EXCHANGES_PER_PACKET + 2 + 10;
     r = leader_transfer(false);
     join_worker();
-    CHECK(r.failed_packet == 5 && r.result == LEADER_PACKET_ERROR_CHECKSUM,
+    CHECK(r.failed_packet == 5 && r.result == LINK_PACKET_ERROR_CHECKSUM,
           "failed at %d with %d", r.failed_packet, r.result);
-    CHECK(worker.result == WORKER_ERROR_CHECKSUM, "worker result %d", worker.result);
+    CHECK(worker.result == LINK_PACKET_ERROR_CHECKSUM, "worker result %d", worker.result);
+
+    printf("byte corrupted on its way to the worker\n");
+    start_worker(true, SAVE_SRAM_32K);
+    fill_random(leader_buffer, sizeof(leader_buffer), 4);
+    corrupt_to_worker = FIRST_PACKET_EXCHANGE + 5 * EXCHANGES_PER_PACKET + 2 + 10;
+    r = leader_transfer(true);
+    join_worker();
+    CHECK(r.failed_packet == 5 && r.result == LINK_PACKET_ERROR_CHECKSUM,
+          "failed at %d with %d", r.failed_packet, r.result);
+    CHECK(worker.result == LINK_PACKET_ERROR_CHECKSUM, "worker result %d", worker.result);
+    CHECK(memcmp(worker.cartridge, leader_buffer, 0x8000) != 0, "save written");
 
     printf("byte missed by the worker\n");
     start_worker(true, SAVE_SRAM_32K);
@@ -361,7 +379,7 @@ static void test_errors(void) {
     r = leader_transfer(true);
     join_worker();
     CHECK(r.failed_packet == 7, "failed at %d", r.failed_packet);
-    CHECK(worker.result != WORKER_OK, "worker result %d", worker.result);
+    CHECK(worker.result != LINK_PACKET_OK, "worker result %d", worker.result);
 
     printf("no save\n");
     start_worker(true, SAVE_NONE);

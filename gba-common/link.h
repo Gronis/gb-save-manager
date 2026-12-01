@@ -13,8 +13,9 @@
 #define LINK_TICK_US                61
 
 // Leader: exchange bits (8 or 32) of data, at least gap ticks after the
-// previous exchange ended. Returns what the worker sent.
-uint32_t link_exchange(uint32_t data, int bits, uint16_t gap);
+// previous exchange ended. Returns what the worker sent. In IWRAM, so the
+// shared link_transfer_packet can call it.
+IWRAM_CODE uint32_t link_exchange(uint32_t data, int bits, uint16_t gap);
 
 // Leader: wait until gap ticks after the last exchange ended
 void link_wait(uint16_t gap);

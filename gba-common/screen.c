@@ -46,8 +46,7 @@ static void (*idle_function)(void) = NULL;
 #define ROWS_PER_LATE_COPY      32
 #define LATE_COPY_LAST_LINE     200
 
-// Inlined: the drawing functions in IWRAM can not call code in ROM directly
-__attribute__((always_inline)) static inline void mark_dirty(int top, int bottom) {
+ALWAYS_INLINE void mark_dirty(int top, int bottom) {
     if (target != back_buffer) return;
     if (top < 0) top = 0;
     if (bottom > SCREEN_HEIGHT) bottom = SCREEN_HEIGHT;

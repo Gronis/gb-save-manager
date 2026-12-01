@@ -416,11 +416,13 @@ static void run_transfer(action_t action) {
     // Show progress while waiting between bytes, without ever waiting for the
     // screen: the companion is waiting for us
     link_set_idle(screen_present_if_vblank);
+    link_transfer_t transfer = { .is_leader = true, .receiving = !restore };
     for (uint16_t packet = 0; packet < packets; ++packet) {
-        leader_packet_t result = leader_transfer_packet(
-            packet, &save_buffer[packet * LINK_PACKET_SIZE], restore);
-        if (result != LEADER_PACKET_OK) {
-            int x = ui_detail(result == LEADER_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
+        transfer.gap = leader_gap();
+        link_packet_t result = link_transfer_packet(&transfer, packet,
+                                                    &save_buffer[packet * LINK_PACKET_SIZE]);
+        if (result != LINK_PACKET_OK) {
+            int x = ui_detail(result == LINK_PACKET_ERROR_CHECKSUM ? "Checksum" : "Packet number");
             x = ui_detail_text(x, " differs at packet ");
             ui_detail_dec(x, packet);
             link_set_idle(NULL);

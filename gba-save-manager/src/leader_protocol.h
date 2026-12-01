@@ -3,7 +3,8 @@
 
 // Leader side of the protocol in link_protocol.h, spoken with gb-companion
 // and gba-companion. Each function mirrors the leader path of
-// gb-companion/src/transfer.c, so the two can be compared side by side. Uses
+// gb-companion/src/transfer.c, so the two can be compared side by side. The
+// packets are link_transfer_packet, shared with the worker. Uses
 // link_exchange for every byte, so it can be tested on a computer against the
 // worker sides (see test/).
 
@@ -47,12 +48,6 @@ typedef enum {
 // the first byte.
 leader_probe_t leader_probe(uint8_t *reply);
 
-typedef enum {
-    LEADER_PACKET_OK,
-    LEADER_PACKET_ERROR_NUMBER,     // Worker is at another packet
-    LEADER_PACKET_ERROR_CHECKSUM,   // Data was not the same on both sides
-} leader_packet_t;
-
 // Header to send. Same as the leader GB, whose cartridge is gb-save-manager
 // (MBC5, 128kB SRAM). The worker only uses transfer_mode.
 link_header_t leader_header(uint8_t transfer_mode);
@@ -71,11 +66,6 @@ bool leader_is_gba_cartridge(const link_header_t *worker);
 // ram_fn_get_number_of_pkts_sram for GB cartridges, from the save type for
 // GBA cartridges. 0 for no save or unsupported cartridges.
 uint32_t leader_save_size(const link_header_t *worker);
-
-// Exchange one packet, like one iteration of ram_fn_perform_transfer: packet
-// number, LINK_PACKET_SIZE data bytes and checksum. When restoring the leader
-// sends data; when backing up it receives into data.
-leader_packet_t leader_transfer_packet(uint16_t number, uint8_t *data, bool leader_sends);
 
 // GBA cartridges only: send LINK_POLL_BYTE until the worker answers with tag
 // (LINK_PREPARED or LINK_DONE) in the high nibble, at most attempts times.

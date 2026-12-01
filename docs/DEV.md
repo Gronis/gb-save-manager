@@ -63,11 +63,12 @@ Link Cable (2x GBAs):
 - It sends the companion to the 2nd GBA by multiboot over a GBC link cable whenever that GBA's BIOS waits for one.
   For GBA games, the 2nd GBA can boot with the game inserted by holding START + SELECT during the boot logo.
 - Both companions talk the protocol of `gb-companion/src/transfer.c`. `gba-companion` adds two polls, since GBA saves
-  are read and written as a whole: see `gba-common/link_protocol.h`.
+  are read and written as a whole: see `gba-common/link_protocol.h`. Packets are exchanged by one function for
+  both sides (`link_transfer_packet`), like `transfer.c` does for both roles.
 - `gba-companion` looks like `gb-companion` on a GBA: same font (`assets/font.png`, which the text images of
   `gb-companion` were drawn with), same positions, zoomed in 2x with the affine registers.
 - `gba-common` holds what both GBA programs use: screen and font, link port, save memory (SRAM, FLASH, EEPROM),
-  the protocol constants, and the shared build (`project.mk`).
+  the protocol constants and packets, and the shared build (`project.mk`).
 - `gba-companion` finds the save type by searching the game ROM for the ID string of Nintendo's save library
   (SRAM, FLASH 64/128kB, EEPROM). EEPROM size (512 bytes or 8kB) is found by reading it as 8kB: a 512 byte
   EEPROM gives the same data for every block then. An 8kB EEPROM with the same data everywhere looks the same,

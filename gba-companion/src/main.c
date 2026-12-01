@@ -57,9 +57,14 @@ static void serve_link(void) {
     link_send(worker_idle_answer(has_cartridge));
 }
 
-static void render_progress_and_data(uint32_t done, uint32_t total) {
-    render_progress(done, total);
-    render_data_tile(&save_buffer[(done - 1) * LINK_PACKET_SIZE]);
+static uint16_t packets;
+
+// Progress before each packet but the first, and the last packet's data
+static void render_packets_done(uint16_t done) {
+    if (done > 0) {
+        render_progress(done, packets);
+        render_data_tile(&save_buffer[(done - 1) * LINK_PACKET_SIZE]);
+    }
 }
 
 // Like the transfer part of gb-companion's main. Returns only if the leader
@@ -102,8 +107,18 @@ static void run_transfer(void) {
         return;
     }
 
-    worker_result_t result = worker_transfer(save_buffer, size, restore, render_progress_and_data);
-    bool ok = result == WORKER_OK;
+    // Like ram_fn_perform_transfer: stops at the first error
+    link_transfer_t transfer = { .is_leader = false, .receiving = restore,
+                                 .waiting = render_packets_done };
+    packets = size / LINK_PACKET_SIZE;
+    bool ok = true;
+    for (uint16_t packet = 0; packet < packets && ok; ++packet) {
+        ok = link_transfer_packet(&transfer, packet, &save_buffer[packet * LINK_PACKET_SIZE]) ==
+             LINK_PACKET_OK;
+    }
+    if (ok) {
+        render_packets_done(packets);
+    }
     if (restore && ok) {
         uint8_t written = save_write(save_type, save_buffer, size);
         worker_answer_poll(LINK_DONE | written);

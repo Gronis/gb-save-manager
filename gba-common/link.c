@@ -11,7 +11,7 @@
 
 static void (*idle_function)(void) = NULL;
 
-static void timer_restart(void) {
+ALWAYS_INLINE void timer_restart(void) {
     REG_TM0CNT_H = 0;
     REG_TM0CNT_L = 0;
     REG_TM0CNT_H = TIMER_START | TIMER_PRESCALER_1024;
@@ -19,7 +19,7 @@ static void timer_restart(void) {
 
 // After ~4s without exchanges the timer wraps around to 0, which at worst
 // waits one extra gap
-static void wait_since_last_exchange(uint16_t ticks) {
+ALWAYS_INLINE void wait_since_last_exchange(uint16_t ticks) {
     if (REG_TM0CNT_H & TIMER_START) {
         while (REG_TM0CNT_L < ticks) {
             if (idle_function != NULL) {
@@ -33,7 +33,7 @@ void link_wait(uint16_t gap) {
     wait_since_last_exchange(gap);
 }
 
-uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
+IWRAM_CODE uint32_t link_exchange(uint32_t data, int bits, uint16_t gap) {
     wait_since_last_exchange(gap);
     REG_RCNT = R_NORMAL;
     REG_SIOCNT = (bits == 32 ? SIO_32BIT : SIO_8BIT) | SIO_CLK_INT;
