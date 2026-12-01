@@ -37,7 +37,7 @@
 // SIOCNT register, followed by a 36us delay." The reference implementation
 // waits ~2 scanlines before each transfer, also the first: other transfers
 // may have just ended (e.g. a probe of the companion). 2 timer ticks are at
-// least 122us.
+// least 61us (see timer.h).
 #define GAP                     2
 
 // Send 16 bits and return the client's reply. In normal mode the master sends

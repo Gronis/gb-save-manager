@@ -4,6 +4,10 @@
 // Timers that count the time since they were restarted, in ticks of 1024 CPU
 // cycles: 16384 ticks per second, ~61us each, up to 65535 ticks (4s). Each
 // user has its own timer, so their waits never get in each other's way.
+//
+// The ticks of all timers come from one clock that runs all the time, so the
+// first tick after a restart comes 1 to 1024 cycles later: waiting for n ticks
+// lasts more than n - 1 and at most n ticks.
 
 #include <stdbool.h>
 #include <stdint.h>

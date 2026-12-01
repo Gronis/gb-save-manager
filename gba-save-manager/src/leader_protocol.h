@@ -17,9 +17,11 @@
 // handle a byte and get ready for the next one: ~1ms, about the same as a
 // byte takes between two GBs (8kHz clock).
 #define LEADER_GAP_DEFAULT          TIMER_MS(1)
+// Waiting 1 tick can end right away (see timer.h), which leaves gba-companion
+// no time to get ready for the next byte
+#define LEADER_GAP_MIN              2
 // gba-companion handles a byte in a few us, during packets
-#define LEADER_GAP_GBA_CARTRIDGE    1
-#define LEADER_GAP_MIN              1
+#define LEADER_GAP_GBA_CARTRIDGE    LEADER_GAP_MIN
 #define LEADER_GAP_MAX              255
 
 void leader_set_gap(uint16_t ticks);
