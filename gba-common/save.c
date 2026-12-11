@@ -52,12 +52,25 @@ static bool is_eeprom(uint8_t type) {
     return type == SAVE_EEPROM_512 || type == SAVE_EEPROM_8K;
 }
 
-uint8_t save_flash_type(void) {
+// Type of the FLASH chip, from its ID, or SAVE_NONE if it is not a known
+// FLASH chip. Only call it when the save memory is not SRAM: the FLASH
+// commands would change two of its bytes.
+static uint8_t save_flash_type(void) {
     switch (flash_init()) {
         case FLASH_SIZE_64K:    return SAVE_FLASH_64K;
         case FLASH_SIZE_128K:   return SAVE_FLASH_128K;
         default:                return SAVE_NONE;
     }
+}
+
+// SRAM takes a write to byte 0, FLASH ignores a write without its commands.
+// The byte is written back.
+uint8_t save_own_type(void) {
+    uint8_t value = SAVE_MEMORY[0];
+    SAVE_MEMORY[0] = ~value;
+    bool is_sram = SAVE_MEMORY[0] == (uint8_t)~value;
+    SAVE_MEMORY[0] = value;
+    return is_sram ? SAVE_SRAM_32K : save_flash_type();
 }
 
 uint32_t save_cartridge_id(void) {

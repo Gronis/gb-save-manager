@@ -7,7 +7,9 @@
 
 // Flash carts decide which save memory to give a ROM by searching it for the
 // ID strings found in Nintendo's save libraries. FLASH1M (128kB) fits both
-// 128kB GB saves (Gameboy Camera) and every GBA save type. The linker scripts
+// 128kB GB saves (Gameboy Camera) and every GBA save type. A flash cart that
+// gives other save memory still works for the saves that fit (see
+// save_own_type). The linker scripts
 // keep .rodata.keep even though no code reads it. EverDrive GBA does not
 // search for it, but uses the game code in the header instead (see Makefile).
 __attribute__((section(".rodata.keep"), aligned(4), used))

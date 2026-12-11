@@ -60,6 +60,9 @@
 // FLASH erase and write times can then never delay the link.
 static uint8_t save_buffer[SAVE_MAX_SIZE] __attribute__((section(".ewram_bss"), aligned(4)));
 
+// The save memory of this flash cart (see check_save_memory)
+static uint8_t own_type;
+
 typedef enum {
     ACTION_CANCEL,
     ACTION_BACKUP,
@@ -282,10 +285,11 @@ static void fail(const char *text) {
     ui_wait_key(KEY_B);
 }
 
-// The save memory of this flash cart must be 128kB FLASH (see main.c)
+// The save memory this flash cart gives the ROM (see main.c)
 static bool check_save_memory(const char *title) {
     ui_title(title);
-    if (save_flash_type() == SAVE_FLASH_128K) {
+    own_type = save_own_type();
+    if (own_type != SAVE_NONE) {
         return true;
     }
     int x = ui_detail("Save memory ID ");
@@ -305,9 +309,9 @@ static bool is_empty(const uint8_t *data, uint32_t len) {
 
 // Read the save to restore, and ask before overwriting the cartridge save
 static bool confirm_restore(void) {
-    save_read(SAVE_FLASH_128K, save_buffer, SAVE_MAX_SIZE);
+    save_read(own_type, save_buffer, save_size(own_type));
     ui_line(UI_PROMPT_Y, "Overwrite SAVE on cartridge?");
-    if (is_empty(save_buffer, SAVE_MAX_SIZE)) {
+    if (is_empty(save_buffer, save_size(own_type))) {
         ui_line(UI_PROMPT_Y + LINE_HEIGHT, "Warning: SAVE is empty!");
     }
     ui_help("A: Restore  B: Cancel");
@@ -421,6 +425,12 @@ static void run_transfer(action_t action) {
         fail("No SAVE, or unsupported cartridge");
         return;
     }
+    // The flash cart gave less save memory than the ROM asks for (see main.c)
+    if (size > save_size(own_type)) {
+        ui_detail("Set its save type to FLASH 128K (1M)");
+        fail("SAVE too big for flash cart");
+        return;
+    }
     uint16_t packets = size / LINK_PACKET_SIZE;
 
     ui_status(restore ? "Restoring SAVE..." : "Backing up SAVE...", "");
@@ -465,7 +475,7 @@ static void run_transfer(action_t action) {
         }
     } else if (!restore) {
         ui_status("Writing SAVE...", "");
-        result = save_write(SAVE_FLASH_128K, save_buffer, size);
+        result = save_write(own_type, save_buffer, size);
     }
     if (result != SAVE_OK) {
         draw_save_error(result);

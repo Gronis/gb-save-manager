@@ -43,6 +43,8 @@ What you need is:
 
 This version uses multiboot to send over the worker software over the link cable when the gameboy advance is showing its boot logo. So no need to swap the flash cartridge in and out like for the GB version. This should make it much faster to hot-swap the game cartridge on the worker unit since the leader just sends it over after an accidental reboot.
 
+`gba-save-manager.gba` needs a FLASH 128kB save (called 1M on some flash carts) to fit every save. If the flash cart picks a smaller save type, saves that don't fit show "SAVE too big for flash cart": set the save type of `gba-save-manager.gba` to FLASH 128kB / 1M in the flash cart's menu.
+
 ## Save file size
 ⚠️ Since version 1.2, the default save size has been changed from 32kB to 128kB. This was to support the Gameboy Camera. However, this makes some tools and emulators not work with the save file because it is too big.
 

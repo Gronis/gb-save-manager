@@ -2,7 +2,7 @@
 #define GBA_SAVE_H
 
 // Save memory of GBA cartridges: SRAM, FLASH and EEPROM, behind one
-// interface. The leader uses it for its own FLASH, gba-companion for the
+// interface. The leader uses it for its own save, gba-companion for the
 // cartridge it backs up or restores.
 
 #include <stdbool.h>
@@ -38,10 +38,10 @@ static inline uint32_t save_size(uint8_t type) {
     }
 }
 
-// Type of the FLASH chip, from its ID: SAVE_FLASH_64K, SAVE_FLASH_128K, or
-// SAVE_NONE if it is not a known FLASH chip (e.g. SRAM). Only call it when
-// the save memory is FLASH or nothing: it writes FLASH commands.
-uint8_t save_flash_type(void);
+// Type of the save memory a flash cart gives this ROM: SAVE_SRAM_32K, the
+// FLASH type from the chip's ID, or SAVE_NONE. The ROM asks for 128kB FLASH
+// (see gba-save-manager/src/main.c), but flash carts may give another type.
+uint8_t save_own_type(void);
 
 // Something that identifies the inserted cartridge (header checksum, title
 // and game code), or 0 if no cartridge with a valid header is in. Fast enough

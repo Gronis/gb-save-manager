@@ -58,7 +58,8 @@ Link Cable (2x GBAs):
   - Switch execution to RAM which handles data transfer for both leader and worker
 
 #### `gba-save-manager.gba` codeflow:
-- The leader runs from a GBA flash cartridge (FLASH 128kB save) and picks GB/GBC or GBA mode.
+- The leader runs from a GBA flash cartridge and picks GB/GBC or GBA mode. It asks for a FLASH 128kB save,
+  but uses whatever save memory the flash cart gives it (SRAM, FLASH 64kB) for the saves that fit.
   Both modes use the same screens (`save_mode.c`), only the companion it sends differs (`payload.c`).
 - It sends the companion to the 2nd GBA by multiboot over a GBC link cable whenever that GBA's BIOS waits for one.
   For GBA games, the 2nd GBA can boot with the game inserted by holding START + SELECT during the boot logo.
