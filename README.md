@@ -5,7 +5,7 @@ A custom Gameboy ROM for backing up and restoring your SAVE files on your old sc
 
 [How to use Video](https://www.youtube.com/watch?v=GsQbhRf-aRk)
 
-<img src="screenshots/animation.gif" alt="isolated" width="100%"/>
+<img src="screenshots/animation.svg" alt="Backing up a SAVE: with a GB flash cart, and with a GBA flash cart for GB and GBA games" width="100%"/>
 
   _  |  _
 :---:|:---:
