@@ -1,5 +1,8 @@
-# Game Boy Save Manager (gb-save-manager.gb)
-A custom Gameboy ROM for backing up and restoring your SAVE files on your old school Gameboy game cartridges using a Link-Cable and two Gameboys!
+# Game Boy Save Manager
+Custom Gameboy ROMs for backing up and restoring your SAVE files on your old school Gameboy game cartridges using a Link-Cable and two Gameboys!
+
+* `gb-save-manager.gb` runs from a Gameboy flash cartridge, for Gameboy and Gameboy Color games.
+* `gba-save-manager.gba` runs from a Gameboy Advance flash cartridge, for Gameboy, Gameboy Color and Gameboy Advance games (from v1.3.4).
 
 [Download Page](https://github.com/Gronis/gb-save-manager/releases)
 
@@ -20,6 +23,7 @@ A custom Gameboy ROM for backing up and restoring your SAVE files on your old sc
 There are certain hardware products you can buy to backup and restore SAVE files from and to your Gameboy cartridges. However, many of us probably have all the necessary hardware at home to do this already, so buying another piece of hardware for 35-50$ just to do this seems unecessary.
 
 ## Required hardware
+### With a Gameboy flash cartridge (gb-save-manager.gb)
 What you need is:
 * 2x Gameboys, of any of these models:
   * Gameboy (DMG)*
@@ -36,14 +40,20 @@ What you need is:
 
 \* Since DMG locks down the cartridge slot, maximum 1 of this device can be used unless you modify the power switch.
 
-### I only have a GBA flash cartridge
-⚠️ If you have a gba flash cart, don't try to use it with a gba emulator such as Goomba. That won't work. I'm planning to make a gba version that can be booted from a gba flashcart. You would need to wait for that version. 
+### With a Gameboy Advance flash cartridge (gba-save-manager.gba)
+What you need is:
+* 2x Gameboy Advance (GBA) or Gameboy Advance SP (GBA SP), in any combination
+* Gameboy Color Link-Cable. It is used for both Gameboy and Gameboy Advance games
+* A Gameboy Advance Flash Cartridge, for example:
+  * EZ-FLASH Omega / Omega DE
+  * EVERDRIVE GBA
+* A Gameboy, Gameboy Color or Gameboy Advance game that you want to backup/restore the SAVE file to/from
 
-**UPDATE**: Release Candidate version here: https://github.com/Gronis/gb-save-manager/issues/8 
+Only the first GBA needs the flash cartridge. It sends the app to the 2nd GBA over the link cable (multiboot), so the flash cartridge never has to be swapped. If the 2nd GBA restarts, for example when hot-swapping a game, the app is just sent again.
 
-This version uses multiboot to send over the worker software over the link cable when the gameboy advance is showing its boot logo. So no need to swap the flash cartridge in and out like for the GB version. This should make it much faster to hot-swap the game cartridge on the worker unit since the leader just sends it over after an accidental reboot.
+⚠️ Don't run `gb-save-manager.gb` on a GBA flash cartridge with a Gameboy emulator such as Goomba. That won't work. Use `gba-save-manager.gba` instead.
 
-`gba-save-manager.gba` needs a FLASH 128kB save (called 1M on some flash carts) to fit every save. If the flash cart picks a smaller save type, saves that don't fit show "SAVE too big for flash cart": set the save type of `gba-save-manager.gba` to FLASH 128kB / 1M in the flash cart's menu.
+`gba-save-manager.gba` needs a FLASH 128kB save (called 1M on some flash carts) to fit every save. It asks for it, but some flash carts pick a smaller save type. Then the saves that fit still work, and the ones that don't show "SAVE too big for flash cart": set the save type of `gba-save-manager.gba` to FLASH 128kB / 1M in the flash cart's menu.
 
 ## Save file size
 ⚠️ Since version 1.2, the default save size has been changed from 32kB to 128kB. This was to support the Gameboy Camera. However, this makes some tools and emulators not work with the save file because it is too big.
@@ -53,7 +63,10 @@ So, from version 1.3, I've added a QR code with a link to a simple web tool that
 * [32kB](https://gronis.github.io/gb-save-manager/#32)
 * [64kB](https://gronis.github.io/gb-save-manager/#64)
 
+With `gba-save-manager.gba`, the save file has the size of the save type the flash cart gives it (128kB with FLASH 128kB), whatever the game. The SAVE of the game is at the start of it, and the leader shows its size ("SAVE size") during the backup. If your emulator or flash cart needs the save file to have exactly that size, cut it to that size, for example with the tool above.
+
 ## Supported Cartridge Types
+### Gameboy and Gameboy Color
 Gameboy Cartridges has different chips which works slightly differently. Most if not all original Gameboy and Gameboy Color cartridges should be supported. Here is a list of supported Cartridge Mapper Types:
 
 * MBC1
@@ -66,6 +79,18 @@ Gameboy Cartridges has different chips which works slightly differently. Most if
 \*\* The orignal implementation didn't work on real hardware. This version fixes that. There is a note on MBC2 games further down regarding support and compatibility
 
 \*\*\* Only 128kB supported Flash Cartridge will extract all images. Most newer flash cartridges should support this, but older Everdrive cartridges might only support up to 32kB.
+
+### Gameboy Advance (with gba-save-manager.gba)
+These save types are supported:
+
+* SRAM 32kB
+* FLASH 64kB
+* FLASH 128kB (e.g. Mostly big RPG games)
+* EEPROM 512B and 8kB
+
+The save type is found by matching magic bytes in the game cartridge ROM. A game that doesn't use it isn't recognized, and the leader says "No SAVE, or unsupported cartridge".
+
+The clock of GBA cartridges with time based game mechanics is not copied either, only the save.
 
 ## Unsupported Cartridges:
 There are also a bunch of multi-rom cartridge and unofficial cartridges. These are most likely unsupported. This includes the official flash cartridge: Nintendo Power "GB Memory Cartridge".
@@ -87,7 +112,9 @@ The clock of MBC3 cartridges (e.g. **Pokémon Gold, Silver and Crystal**) is not
 
 ## How to use it
 
-The ROM explains what you need to do, but here is an overview:
+The ROM explains what you need to do, but here is an overview.
+
+### With a Gameboy flash cartridge (gb-save-manager.gb)
 1. Boot up gb-save-manager.gb from your flash cartridge
 2. Unplug the flash cartridge
 3. Insert your game to backup/restore
@@ -95,14 +122,24 @@ The ROM explains what you need to do, but here is an overview:
 5. Connect a Gameboy Color Link-Cable to both devices
 6. Press button to start the backup/restore process
 
-If you choose `Backup`, the save data should be stored on your flash cartridge (typically named `gb-save-manager.X.sav`\*\*\* or similar).
+### With a Gameboy Advance flash cartridge (gba-save-manager.gba)
+1. Boot up gba-save-manager.gba from your flash cartridge on the 1st GBA, and pick the type of the game: `GB / GBC` or `GBA`
+2. Connect a Gameboy Color Link-Cable to both devices
+3. Start the 2nd GBA:
+4. The leader sends the app to the 2nd GBA over the link cable.
+   * For a Gameboy or Gameboy Color game: turn it on **without** a cartridge. Insert the game once the app asks for it. If the console reboots here when hot swapping, just restart the console without the game and try again.
+   * For a Gameboy Advance game: insert the game, and turn it on while holding **START + SELECT**. This keeps the game from starting. You can also boot without any game and insert once the app is running (like for `GB / GBC`) but this way you don't need to hot swap.
+5. When the game is ready, choose `Backup SAVE` or `Restore SAVE`
 
-If you choose `Restore`, the save data on the flash cartridge for `gb-save-manager` (typically named `gb-save-manager.X.sav`\*\*\* or similar) is now on the game cartridge.
+### The save file
+If you choose `Backup`, the save data should be stored on your flash cartridge (typically named `gb-save-manager.X.sav` or `gba-save-manager.X.sav`\*\*\* or similar).
+
+If you choose `Restore`, the save data on the flash cartridge for `gb-save-manager` or `gba-save-manager` (typically named `gb-save-manager.X.sav` or `gba-save-manager.X.sav`\*\*\* or similar) is now on the game cartridge.
 
 \*\*\* In the name `gb-save-manager.X.sav`, `X` is the version release, e.g `1.0` or `1.2` etc. The file ending might also be different. For example the EVERDRIVE uses `.srm` instead of the more common `.sav`. When restoring the a save, Double-check the naming of your other save files to make sure you use the correct naming. Otherwise the flash cart won't recognize the save file, and the restore process will fail.
 
 ## Tips and Tricks
-After a backup, it's good to always boot another game from the flash cartridge before working with the save file (`gb-save-manager.X.sav`). This is because most flash cartridges doesn't copy over the save until it's necessary. So booting another game will force the flash cartridge to move the save from internal SRAM to the SD-card.
+After a backup, it's good to always boot another game from the flash cartridge before working with the save file (`gb-save-manager.X.sav` or `gba-save-manager.X.sav`). This is because most flash cartridges doesn't copy over the save until it's necessary. So booting another game will force the flash cartridge to move the save from internal SRAM to the SD-card.
 
 ### Hot-swapping Game Cartridges
 Sometimes the Gameboy can reset when inserting or ejecting a Cartridge. This is becuase of a voltage power drop. To mitigate this, turn off the volume and reduce screen brightness as much as possible so that the device uses as little power as possible.
@@ -136,6 +173,15 @@ This is how you would convert the save from within mGBA:
 * If you did see the flicker but it still failed, Have you tried to load the save into an emulator or on the flash cartridge? It might be currupt.
 
 * If the save file seems to work elsewhere and the restore process shows a flickering tile as mentioned, but still yield a wiped/empty save file after a restore, please file an issue and describe what game are working with and each step you have tried.
+
+### gba-save-manager.gba says "Save type must be FLASH 128K"
+The flash cartridge didn't give `gba-save-manager.gba` any save memory it knows. Set its save type to FLASH 128kB (called 1M on some flash carts) in the flash cart's menu.
+
+### gba-save-manager.gba says "SAVE too big for flash cart"
+The flash cartridge gave `gba-save-manager.gba` a smaller save type than it asks for, and the SAVE of this game doesn't fit. Set its save type to FLASH 128kB (called 1M on some flash carts) in the flash cart's menu.
+
+### The 2nd GBA starts the game instead of receiving the app
+For a Gameboy Advance game, hold START + SELECT while turning on the 2nd GBA, until the leader has sent the app. For a Gameboy or Gameboy Color game, turn on the 2nd GBA without a cartridge, and insert the game when the app asks for it.
 
 ## How to build
 
